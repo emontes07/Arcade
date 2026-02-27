@@ -355,6 +355,21 @@ body[data-app-theme="dark"] .runner-result { background: rgba(255,255,255,0.02);
   color: #5b5b66;
 }
 
+.prompt-preview-media {
+  border-radius: 10px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: #f8fafc;
+  overflow: hidden;
+}
+
+.prompt-preview-image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  min-height: 180px;
+  object-fit: cover;
+}
+
 .prompt-inline-actions {
   display: flex;
   gap: 8px;
@@ -629,6 +644,11 @@ body[data-app-theme="dark"] .prompt-comments-empty {
   background: rgba(255, 255, 255, 0.03);
   border-color: rgba(255, 255, 255, 0.2);
   color: #b9c2cc;
+}
+
+body[data-app-theme="dark"] .prompt-preview-media {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.2);
 }
 
 body[data-app-theme="dark"] .prompt-vote-active.fui-Button {

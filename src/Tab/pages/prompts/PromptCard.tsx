@@ -26,6 +26,25 @@ const useStyles = makeStyles({
     alignItems: "start",
     flexWrap: "wrap",
   },
+  headerMain: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: "12px",
+    minWidth: 0,
+    flex: "1 1 520px",
+  },
+  coverThumb: {
+    width: "52px",
+    height: "52px",
+    borderRadius: "10px",
+    objectFit: "cover",
+    flexShrink: 0,
+    border: `1px solid ${tokens.colorNeutralStroke2}`,
+    backgroundColor: tokens.colorNeutralBackground3,
+  },
+  titleBlock: {
+    minWidth: 0,
+  },
   title: {
     margin: 0,
     fontSize: "18px",
@@ -88,20 +107,29 @@ export default function PromptCard(props: Props) {
   const alreadyVoted =
     !!currentUpn && voters.some((upn) => upn.trim().toLowerCase() === currentUpn);
   const authorLabel = getPromptAuthorLabel(prompt);
+  const coverImageUrl = (prompt.coverImageUrl || "").trim() || "/prompt-default.png";
 
   return (
     <Card className={styles.card}>
       <div className={styles.header}>
-        <div>
-          <div className={styles.titleRow}>
-            <span className="prompt-app-icon" aria-hidden="true">
-              {getAppIcon(prompt.app)}
-            </span>
-            <h3 className={styles.title}>{prompt.title}</h3>
+        <div className={styles.headerMain}>
+          <img
+            src={coverImageUrl}
+            alt={`${prompt.title} cover`}
+            className={styles.coverThumb}
+            loading="lazy"
+          />
+          <div className={styles.titleBlock}>
+            <div className={styles.titleRow}>
+              <span className="prompt-app-icon" aria-hidden="true">
+                {getAppIcon(prompt.app)}
+              </span>
+              <h3 className={styles.title}>{prompt.title}</h3>
+            </div>
+            <Text size={200} className={styles.meta}>
+              {appEntry.label} • {prompt.team} • by {authorLabel}
+            </Text>
           </div>
-          <Text size={200} className={styles.meta}>
-            {appEntry.label} • {prompt.team} • by {authorLabel}
-          </Text>
         </div>
         <Text size={200} className={styles.meta}>
           Usage: {prompt.usage} • Votes: {prompt.votes}

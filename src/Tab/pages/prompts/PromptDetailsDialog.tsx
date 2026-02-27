@@ -317,6 +317,7 @@ export default function PromptDetailsDialog(props: Props) {
 
   const updatedLabel = formatDate(prompt.updatedAt || prompt.createdAt);
   const authorLabel = getPromptAuthorLabel(prompt);
+  const coverImageUrl = (prompt.coverImageUrl || "").trim() || "/prompt-default.png";
 
   return (
     <Dialog
@@ -381,8 +382,18 @@ export default function PromptDetailsDialog(props: Props) {
                   <Text weight="semibold" size={300} className="prompt-details-section-title">
                     Preview
                   </Text>
-                  <div className="prompt-preview-placeholder" role="img" aria-label="Preview placeholder">
-                    <Text size={200}>Preview image placeholder</Text>
+                  <div className="prompt-preview-media">
+                    <img
+                      className="prompt-preview-image"
+                      src={coverImageUrl}
+                      alt={`${prompt.title} cover`}
+                      loading="lazy"
+                      onError={(event) => {
+                        if (event.currentTarget.dataset.fallbackApplied) return;
+                        event.currentTarget.dataset.fallbackApplied = "true";
+                        event.currentTarget.src = "/prompt-default.png";
+                      }}
+                    />
                   </div>
                 </section>
 
