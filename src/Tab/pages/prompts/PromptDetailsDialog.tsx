@@ -9,8 +9,9 @@ import {
   DialogTitle,
   DialogTrigger,
   Text,
+  Textarea,
 } from "@fluentui/react-components";
-import { AttachmentRecord, PromptRecord } from "../../models/prompt";
+import { AttachmentRecord, PromptComment, PromptRecord } from "../../models/prompt";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { getAppIcon } from "../../ui/appIcons";
 
@@ -29,6 +30,18 @@ function formatDate(value: string): string {
     month: "short",
     day: "numeric",
     year: "numeric",
+  }).format(parsed);
+}
+
+function formatDateTime(value: string): string {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "Unknown";
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
   }).format(parsed);
 }
 
@@ -53,6 +66,49 @@ async function fetchAttachments(promptId: string): Promise<AttachmentRecord[]> {
   return Array.isArray(payload) ? payload : [];
 }
 
+type CommentsPageResponse = {
+  items: PromptComment[];
+  nextCursor: string | null;
+};
+
+async function fetchCommentsPage(
+  promptId: string,
+  cursor: string | null = null,
+  limit = 20
+): Promise<CommentsPageResponse> {
+  const params = new URLSearchParams();
+  params.set("limit", String(limit));
+  if (cursor) params.set("cursor", cursor);
+
+  const response = await fetch(`/api/prompts/${encodeURIComponent(promptId)}/comments?${params.toString()}`);
+  const payload = (await response.json().catch(() => null)) as
+    | CommentsPageResponse
+    | { error?: string }
+    | null;
+
+  if (!response.ok) {
+    const errorMessage =
+      payload && typeof payload === "object" && !Array.isArray(payload) && typeof payload.error === "string"
+        ? payload.error
+        : "Could not load comments.";
+    throw new Error(errorMessage);
+  }
+
+  if (
+    payload &&
+    typeof payload === "object" &&
+    !Array.isArray(payload) &&
+    Array.isArray((payload as CommentsPageResponse).items)
+  ) {
+    return {
+      items: (payload as CommentsPageResponse).items,
+      nextCursor: (payload as CommentsPageResponse).nextCursor ?? null,
+    };
+  }
+
+  return { items: [], nextCursor: null };
+}
+
 export default function PromptDetailsDialog(props: Props) {
   const currentUser = useCurrentUser();
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -60,6 +116,13 @@ export default function PromptDetailsDialog(props: Props) {
   const [attachmentsLoading, setAttachmentsLoading] = React.useState(false);
   const [attachmentsError, setAttachmentsError] = React.useState<string | null>(null);
   const [isUploadingAttachment, setIsUploadingAttachment] = React.useState(false);
+  const [comments, setComments] = React.useState<PromptComment[]>([]);
+  const [commentsLoading, setCommentsLoading] = React.useState(false);
+  const [commentsLoadingMore, setCommentsLoadingMore] = React.useState(false);
+  const [commentsError, setCommentsError] = React.useState<string | null>(null);
+  const [nextCommentsCursor, setNextCommentsCursor] = React.useState<string | null>(null);
+  const [commentText, setCommentText] = React.useState("");
+  const [isSubmittingComment, setIsSubmittingComment] = React.useState(false);
 
   const prompt = props.prompt;
   React.useEffect(() => {
@@ -87,6 +150,30 @@ export default function PromptDetailsDialog(props: Props) {
       isActive = false;
     };
   }, [props.open, prompt?.id]);
+
+  const loadInitialComments = React.useCallback(async () => {
+    if (!prompt) return;
+    setCommentsLoading(true);
+    setCommentsError(null);
+
+    try {
+      const page = await fetchCommentsPage(prompt.id);
+      setComments(page.items);
+      setNextCommentsCursor(page.nextCursor);
+    } catch (error: unknown) {
+      setComments([]);
+      setNextCommentsCursor(null);
+      setCommentsError(error instanceof Error ? error.message : "Could not load comments.");
+    } finally {
+      setCommentsLoading(false);
+    }
+  }, [prompt]);
+
+  React.useEffect(() => {
+    if (!props.open || !prompt) return;
+    setCommentText("");
+    loadInitialComments();
+  }, [props.open, prompt, loadInitialComments]);
 
   async function onAttachmentChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -121,6 +208,61 @@ export default function PromptDetailsDialog(props: Props) {
       setAttachmentsError(error instanceof Error ? error.message : "Could not upload attachment.");
     } finally {
       setIsUploadingAttachment(false);
+    }
+  }
+
+  async function onSubmitComment() {
+    if (!prompt) return;
+    const text = commentText.trim();
+    if (!text) {
+      setCommentsError("Comment text is required.");
+      return;
+    }
+
+    setIsSubmittingComment(true);
+    setCommentsError(null);
+
+    try {
+      const response = await fetch(`/api/prompts/${encodeURIComponent(prompt.id)}/comments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text,
+          createdByUpn: currentUser.upn,
+          createdByName: currentUser.name,
+        }),
+      });
+      const payload = (await response.json().catch(() => null)) as { error?: string } | PromptComment | null;
+      if (!response.ok) {
+        const errorMessage =
+          payload && typeof payload === "object" && !Array.isArray(payload) && typeof payload.error === "string"
+            ? payload.error
+            : "Could not submit comment.";
+        throw new Error(errorMessage);
+      }
+
+      setCommentText("");
+      await loadInitialComments();
+    } catch (error: unknown) {
+      setCommentsError(error instanceof Error ? error.message : "Could not submit comment.");
+    } finally {
+      setIsSubmittingComment(false);
+    }
+  }
+
+  async function onLoadMoreComments() {
+    if (!prompt || !nextCommentsCursor || commentsLoadingMore) return;
+    setCommentsLoadingMore(true);
+    setCommentsError(null);
+
+    try {
+      const page = await fetchCommentsPage(prompt.id, nextCommentsCursor);
+      setComments((current) => [...current, ...page.items]);
+      setNextCommentsCursor(page.nextCursor);
+    } catch (error: unknown) {
+      setCommentsError(error instanceof Error ? error.message : "Could not load more comments.");
+    } finally {
+      setCommentsLoadingMore(false);
     }
   }
 
@@ -270,8 +412,54 @@ export default function PromptDetailsDialog(props: Props) {
                   <Text weight="semibold" size={300} className="prompt-details-section-title">
                     Comments
                   </Text>
-                  <div className="prompt-comments-placeholder">
-                    <Text size={200}>Comments placeholder section (no backend yet).</Text>
+                  <div className="prompt-comments-panel">
+                    {commentsLoading ? (
+                      <Text size={200}>Loading comments...</Text>
+                    ) : comments.length === 0 ? (
+                      <div className="prompt-comments-empty">
+                        <Text size={200}>No comments yet.</Text>
+                      </div>
+                    ) : (
+                      <ul className="prompt-comments-list">
+                        {comments.map((comment) => (
+                          <li key={comment.id} className="prompt-comment-item">
+                            <Text block size={200} weight="semibold">
+                              {comment.createdByName}
+                            </Text>
+                            <Text block size={100} className="prompt-comment-meta">
+                              {formatDateTime(comment.createdAt)}
+                            </Text>
+                            <Text block size={200} className="prompt-comment-text">
+                              {comment.text}
+                            </Text>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {nextCommentsCursor && (
+                      <Button appearance="secondary" onClick={onLoadMoreComments} disabled={commentsLoadingMore}>
+                        {commentsLoadingMore ? "Loading..." : "Load more"}
+                      </Button>
+                    )}
+
+                    <div className="prompt-comment-editor">
+                      <Textarea
+                        value={commentText}
+                        resize="vertical"
+                        onChange={(_, data) => setCommentText(data.value)}
+                        placeholder="Leave a comment"
+                      />
+                      <Button appearance="primary" onClick={onSubmitComment} disabled={isSubmittingComment || !commentText.trim()}>
+                        {isSubmittingComment ? "Posting..." : "Leave Comment"}
+                      </Button>
+                    </div>
+
+                    {commentsError && (
+                      <Text size={200} className="prompt-comments-error">
+                        {commentsError}
+                      </Text>
+                    )}
                   </div>
                 </section>
               </aside>

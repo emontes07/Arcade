@@ -12,6 +12,15 @@ export type AttachmentRecord = {
   createdAt: string;
 };
 
+export type PromptComment = {
+  id: string;
+  promptId: string;
+  text: string;
+  createdByUpn: string;
+  createdByName: string;
+  createdAt: string;
+};
+
 export type PromptRecord = {
   id: string;
   title: string;

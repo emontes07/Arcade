@@ -5,13 +5,17 @@ import path from "path";
 
 import { PROMPTS_SEED } from "../../Tab/data/promptsSeed";
 import { addPrompt, listPrompts, seedPromptsIfEmpty, votePrompt } from "../../Tab/data/promptsStore";
-import { AttachmentRecord, PromptRecord } from "../../Tab/models/prompt";
+import { AttachmentRecord, PromptComment, PromptRecord } from "../../Tab/models/prompt";
 
 const MAX_ATTACHMENT_SIZE_BYTES = 25 * 1024 * 1024;
+const DEFAULT_COMMENTS_LIMIT = 20;
+const MAX_COMMENTS_LIMIT = 100;
 const uploadsDir = path.join(process.cwd(), "dist", "uploads");
 const attachmentsIndexPath = path.join(uploadsDir, "attachments.json");
+const commentsIndexPath = path.join(uploadsDir, "comments.json");
 
 type AttachmentIndex = Record<string, AttachmentRecord[]>;
+type CommentsIndex = Record<string, PromptComment[]>;
 
 function ensureUploadsDir() {
   fs.mkdirSync(uploadsDir, { recursive: true });
@@ -94,6 +98,67 @@ function listPromptAttachments(promptId: string): AttachmentRecord[] {
 
 function promptExists(promptId: string): boolean {
   return listPrompts().some((prompt) => prompt.id === promptId);
+}
+
+function isPromptComment(item: unknown): item is PromptComment {
+  if (!item || typeof item !== "object") return false;
+  const comment = item as Partial<PromptComment>;
+  return (
+    typeof comment.id === "string" &&
+    typeof comment.promptId === "string" &&
+    typeof comment.text === "string" &&
+    typeof comment.createdByUpn === "string" &&
+    typeof comment.createdByName === "string" &&
+    typeof comment.createdAt === "string"
+  );
+}
+
+function readCommentsIndex(): CommentsIndex {
+  ensureUploadsDir();
+
+  try {
+    if (!fs.existsSync(commentsIndexPath)) return {};
+    const raw = fs.readFileSync(commentsIndexPath, "utf-8");
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return {};
+    const index = parsed as Record<string, unknown>;
+
+    return Object.fromEntries(
+      Object.entries(index).map(([promptId, comments]) => [
+        promptId,
+        Array.isArray(comments) ? comments.filter(isPromptComment) : [],
+      ])
+    );
+  } catch {
+    return {};
+  }
+}
+
+function writeCommentsIndex(index: CommentsIndex) {
+  ensureUploadsDir();
+  fs.writeFileSync(commentsIndexPath, JSON.stringify(index, null, 2));
+}
+
+function listPromptCommentsNewestFirst(promptId: string): PromptComment[] {
+  const index = readCommentsIndex();
+  const comments = Array.isArray(index[promptId]) ? index[promptId] : [];
+
+  return comments
+    .slice()
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+function appendPromptComment(comment: PromptComment) {
+  const index = readCommentsIndex();
+  const current = Array.isArray(index[comment.promptId]) ? index[comment.promptId].filter(isPromptComment) : [];
+  index[comment.promptId] = [...current, comment];
+  writeCommentsIndex(index);
+}
+
+function toInt(value: unknown, fallback: number): number {
+  if (typeof value !== "string") return fallback;
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
 }
 
 type CreatePromptBody = {
@@ -274,6 +339,70 @@ export function registerPromptsRoutes(ex: any) {
 
       return res.status(201).json(attachment);
     });
+  });
+
+  router.get("/:id/comments", (req, res) => {
+    const promptId = toNonEmptyString(req.params.id);
+    if (!promptId) {
+      return res.status(400).json({ error: "Missing prompt id" });
+    }
+
+    if (!promptExists(promptId)) {
+      return res.status(404).json({ error: "Prompt not found" });
+    }
+
+    const cursor = Math.max(0, toInt(req.query.cursor, 0));
+    const requestedLimit = toInt(req.query.limit, DEFAULT_COMMENTS_LIMIT);
+    const limit = Math.min(MAX_COMMENTS_LIMIT, Math.max(1, requestedLimit));
+
+    const ordered = listPromptCommentsNewestFirst(promptId);
+    const items = ordered.slice(cursor, cursor + limit);
+    const nextCursor = cursor + items.length < ordered.length ? String(cursor + items.length) : null;
+
+    return res.status(200).json({
+      items,
+      nextCursor,
+    });
+  });
+
+  router.post("/:id/comments", (req, res) => {
+    const promptId = toNonEmptyString(req.params.id);
+    if (!promptId) {
+      return res.status(400).json({ error: "Missing prompt id" });
+    }
+
+    if (!promptExists(promptId)) {
+      return res.status(404).json({ error: "Prompt not found" });
+    }
+
+    const body = (req.body ?? {}) as {
+      text?: unknown;
+      createdByUpn?: unknown;
+      createdByName?: unknown;
+    };
+
+    const text = toNonEmptyString(body.text);
+    const createdByUpn = toNonEmptyString(body.createdByUpn);
+    const createdByName = toNonEmptyString(body.createdByName);
+
+    if (!text || !createdByUpn || !createdByName) {
+      return res.status(400).json({
+        error: "Validation failed",
+        required: ["text", "createdByUpn", "createdByName"],
+      });
+    }
+
+    const comment: PromptComment = {
+      id: makeId(),
+      promptId,
+      text,
+      createdByUpn,
+      createdByName,
+      createdAt: new Date().toISOString(),
+    };
+
+    appendPromptComment(comment);
+    return res.status(201).json(comment);
   });
 
   ex.use("/api/prompts", router);
