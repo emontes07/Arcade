@@ -9,6 +9,7 @@ import {
   subscribePrompts,
   updatePromptUsage,
 } from "../data/promptsStore";
+import { useCurrentUser } from "../hooks/useCurrentUser";
 import PromptToolbar from "./prompts/PromptToolbar";
 import PromptCard from "./prompts/PromptCard";
 import PromptDetailsDialog from "./prompts/PromptDetailsDialog";
@@ -19,12 +20,7 @@ const PREFERENCES_KEY = "adoptionArcade.prompts.filters.v1";
 
 type SubmitForm = {
   title: string;
-  app: string;
-  team: string;
-  text: string;
-  author: string;
-  tags: string;
-  examples: string;
+  promptText: string;
 };
 
 const DEFAULT_PREFS: PromptPreferences = {
@@ -36,12 +32,7 @@ const DEFAULT_PREFS: PromptPreferences = {
 
 const EMPTY_SUBMIT_FORM: SubmitForm = {
   title: "",
-  app: "",
-  team: "",
-  text: "",
-  author: "",
-  tags: "",
-  examples: "",
+  promptText: "",
 };
 
 function normalize(value: string): string {
@@ -69,8 +60,13 @@ function uid() {
   return crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 }
 
+type ApiErrorPayload = {
+  error?: string;
+};
+
 export default function PromptsPage() {
   const preferences = React.useMemo(loadPreferences, []);
+  const currentUser = useCurrentUser();
 
   const [query, setQuery] = React.useState(preferences.query);
   const [debouncedQuery, setDebouncedQuery] = React.useState(preferences.query);
@@ -81,6 +77,7 @@ export default function PromptsPage() {
   const [prompts, setPrompts] = React.useState<PromptRecord[]>([]);
   const [selectedPrompt, setSelectedPrompt] = React.useState<PromptRecord | null>(null);
   const [statusMessage, setStatusMessage] = React.useState<string | null>(null);
+  const [statusIntent, setStatusIntent] = React.useState<"success" | "error">("success");
   const [runnerResult, setRunnerResult] = React.useState("Run a prompt to see a simulated response.");
   const [showSubmit, setShowSubmit] = React.useState(false);
   const [submitForm, setSubmitForm] = React.useState<SubmitForm>(EMPTY_SUBMIT_FORM);
@@ -154,50 +151,75 @@ export default function PromptsPage() {
     if (navigator.clipboard) {
       navigator.clipboard.writeText(prompt.text);
       setStatusMessage("Copied prompt to clipboard.");
+      setStatusIntent("success");
       return;
     }
     setStatusMessage("Clipboard is unavailable in this context.");
+    setStatusIntent("error");
   }
 
   function runPrompt(prompt: PromptRecord) {
     updatePromptUsage(prompt.id, 1);
     setRunnerResult(`Simulated result for: ${prompt.title}`);
     setStatusMessage("Ran prompt (simulated).");
+    setStatusIntent("success");
   }
 
-  function submitPrompt() {
+  async function submitPrompt() {
     const form = submitForm;
-    if (!form.title || !form.app || !form.team || !form.text || !form.author) {
+    if (!form.title.trim() || !form.promptText.trim()) {
       setStatusMessage("Please fill all required fields.");
+      setStatusIntent("error");
       return;
     }
 
-    const now = new Date().toISOString();
-    const record: PromptRecord = {
-      id: uid(),
-      title: form.title.trim(),
-      app: form.app.trim(),
-      team: form.team.trim(),
-      text: form.text.trim(),
-      author: form.author.trim(),
-      usage: 0,
-      tags: form.tags
-        .split(",")
-        .map((tag) => tag.trim())
-        .filter(Boolean),
-      examples: form.examples
-        .split("\n")
-        .map((example) => example.trim())
-        .filter(Boolean),
-      createdAt: now,
-      updatedAt: now,
-    };
+    try {
+      const response = await fetch("/api/prompts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: form.title.trim(),
+          promptText: form.promptText.trim(),
+          createdByUpn: currentUser.upn,
+          createdByName: currentUser.name,
+        }),
+      });
 
-    addPrompt(record);
-    setSubmitForm(EMPTY_SUBMIT_FORM);
-    setShowSubmit(false);
-    setSortBy("recent");
-    setStatusMessage("Prompt submitted.");
+      const payload = (await response.json()) as ApiErrorPayload | PromptRecord;
+
+      if (!response.ok) {
+        if ((payload as ApiErrorPayload).error === "Validation failed") {
+          setStatusMessage("Please add a title and prompt text, then try again.");
+        } else {
+          setStatusMessage("Could not submit prompt right now. Please try again.");
+        }
+        setStatusIntent("error");
+        return;
+      }
+
+      const created = payload as PromptRecord;
+      addPrompt({
+        ...created,
+        id: created.id || uid(),
+        title: created.title,
+        text: created.text || form.promptText.trim(),
+        author: created.author || currentUser.name,
+        app: created.app || "General",
+        team: created.team || "General",
+        usage: typeof created.usage === "number" ? created.usage : 0,
+        tags: Array.isArray(created.tags) ? created.tags : [],
+        createdAt: created.createdAt || new Date().toISOString(),
+        updatedAt: created.updatedAt || new Date().toISOString(),
+      });
+      setSubmitForm(EMPTY_SUBMIT_FORM);
+      setShowSubmit(false);
+      setSortBy("recent");
+      setStatusMessage("Prompt submitted.");
+      setStatusIntent("success");
+    } catch {
+      setStatusMessage("Could not submit prompt right now. Please try again.");
+      setStatusIntent("error");
+    }
   }
 
   return (
@@ -260,7 +282,7 @@ export default function PromptsPage() {
 
       {statusMessage && (
         <div className="prompt-status" role="status" aria-live="polite">
-          <MessageBar intent="success">
+          <MessageBar intent={statusIntent}>
             <MessageBarBody>{statusMessage}</MessageBarBody>
           </MessageBar>
         </div>

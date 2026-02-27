@@ -14,12 +14,7 @@ import {
 
 type SubmitValues = {
   title: string;
-  app: string;
-  team: string;
-  text: string;
-  author: string;
-  tags: string;
-  examples: string;
+  promptText: string;
 };
 
 type Props = {
@@ -35,10 +30,7 @@ export default function PromptSubmitDialog(props: Props) {
 
   const hasErrors =
     !values.title.trim() ||
-    !values.app.trim() ||
-    !values.team.trim() ||
-    !values.text.trim() ||
-    !values.author.trim();
+    !values.promptText.trim();
 
   function setField<K extends keyof SubmitValues>(key: K, value: SubmitValues[K]) {
     props.onChange({ ...values, [key]: value });
@@ -54,29 +46,10 @@ export default function PromptSubmitDialog(props: Props) {
               <Field label="Title" required>
                 <Input value={values.title} onChange={(_, data) => setField("title", data.value)} />
               </Field>
-              <Field label="App" required>
-                <Input value={values.app} onChange={(_, data) => setField("app", data.value)} />
-              </Field>
-              <Field label="Team" required>
-                <Input value={values.team} onChange={(_, data) => setField("team", data.value)} />
-              </Field>
               <Field label="Prompt text" required>
                 <Textarea
-                  value={values.text}
-                  onChange={(_, data) => setField("text", data.value)}
-                  resize="vertical"
-                />
-              </Field>
-              <Field label="Author" required>
-                <Input value={values.author} onChange={(_, data) => setField("author", data.value)} />
-              </Field>
-              <Field label="Tags (comma separated)">
-                <Input value={values.tags} onChange={(_, data) => setField("tags", data.value)} />
-              </Field>
-              <Field label="Examples (one per line)">
-                <Textarea
-                  value={values.examples}
-                  onChange={(_, data) => setField("examples", data.value)}
+                  value={values.promptText}
+                  onChange={(_, data) => setField("promptText", data.value)}
                   resize="vertical"
                 />
               </Field>
