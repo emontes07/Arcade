@@ -233,14 +233,8 @@ export default function PromptDetailsDialog(props: Props) {
     setCommentsError(null);
 
     try {
-      const createdByUpn = (currentUser.upn || "").trim() || "unknown@unknown";
-      const rawName = (currentUser.name || "").trim();
-      const createdByName =
-        rawName && rawName.toLowerCase() !== "unknown"
-          ? rawName
-          : createdByUpn !== "unknown@unknown"
-            ? createdByUpn
-            : "Unknown";
+      const createdByUpn = (currentUser?.upn || "").trim() || "unknown@unknown";
+      const createdByName = (currentUser?.name || "").trim() || "Unknown";
 
       const response = await fetch(`/api/prompts/${encodeURIComponent(prompt.id)}/comments`, {
         method: "POST",

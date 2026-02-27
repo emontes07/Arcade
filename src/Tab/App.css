@@ -291,6 +291,17 @@ body[data-app-theme="dark"] .runner-result { background: rgba(255,255,255,0.02);
   flex-wrap: wrap;
 }
 
+.prompt-vote-active.fui-Button {
+  background: #cfd3d9;
+  border-color: #b7bcc5;
+  color: #1f2329;
+}
+
+.prompt-vote-active.fui-Button:hover {
+  background: #c3c8d0;
+  border-color: #adb4be;
+}
+
 .prompt-comments-panel {
   display: grid;
   gap: 10px;
@@ -500,6 +511,17 @@ body[data-app-theme="dark"] .prompt-comments-empty {
   background: rgba(255, 255, 255, 0.03);
   border-color: rgba(255, 255, 255, 0.2);
   color: #b9c2cc;
+}
+
+body[data-app-theme="dark"] .prompt-vote-active.fui-Button {
+  background: #3b414b;
+  border-color: #555d69;
+  color: #f3f5f7;
+}
+
+body[data-app-theme="dark"] .prompt-vote-active.fui-Button:hover {
+  background: #474e59;
+  border-color: #626b79;
 }
 
 body[data-app-theme="dark"] .prompt-attachments-empty {

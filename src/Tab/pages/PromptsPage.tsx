@@ -203,7 +203,14 @@ export default function PromptsPage() {
       setStatusIntent("error");
       return;
     }
-    setStatusMessage("Thanks for your vote.");
+    const voterKey = currentUser.upn.trim().toLowerCase();
+    const voters = Array.isArray(updated.votersUpn)
+      ? updated.votersUpn
+      : Array.isArray(updated.votedByUpns)
+        ? updated.votedByUpns
+        : [];
+    const isNowVoted = !!voterKey && voters.some((upn) => upn.trim().toLowerCase() === voterKey);
+    setStatusMessage(isNowVoted ? "Thanks for your vote." : "Vote removed.");
     setStatusIntent("success");
   }
 
@@ -250,6 +257,11 @@ export default function PromptsPage() {
         team: created.team || "General",
         usage: typeof created.usage === "number" ? created.usage : 0,
         votes: typeof created.votes === "number" ? created.votes : 0,
+        votersUpn: Array.isArray(created.votersUpn)
+          ? created.votersUpn
+          : Array.isArray(created.votedByUpns)
+            ? created.votedByUpns
+            : [],
         votedByUpns: Array.isArray(created.votedByUpns) ? created.votedByUpns : [],
         tags: Array.isArray(created.tags) ? created.tags : [],
         attachments: Array.isArray(created.attachments) ? created.attachments : [],

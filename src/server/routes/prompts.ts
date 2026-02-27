@@ -237,6 +237,7 @@ export function registerPromptsRoutes(ex: any) {
       createdByName,
       usage: 0,
       votes: 0,
+      votersUpn: [],
       votedByUpns: [],
       voteCount: 0,
       tags: toTags(body.tags),

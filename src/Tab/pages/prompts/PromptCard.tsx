@@ -54,9 +54,14 @@ type Props = {
 export default function PromptCard(props: Props) {
   const styles = useStyles();
   const { prompt } = props;
+  const voters = Array.isArray(prompt.votersUpn)
+    ? prompt.votersUpn
+    : Array.isArray(prompt.votedByUpns)
+      ? prompt.votedByUpns
+      : [];
   const currentUpn = props.currentUserUpn.trim().toLowerCase();
   const alreadyVoted =
-    !!currentUpn && prompt.votedByUpns.some((upn) => upn.trim().toLowerCase() === currentUpn);
+    !!currentUpn && voters.some((upn) => upn.trim().toLowerCase() === currentUpn);
 
   return (
     <Card className={styles.card}>
@@ -88,7 +93,11 @@ export default function PromptCard(props: Props) {
       </div>
 
       <div className={styles.actions}>
-        <Button appearance="secondary" onClick={() => props.onUpvote(prompt)} disabled={alreadyVoted}>
+        <Button
+          appearance="secondary"
+          className={alreadyVoted ? "prompt-vote-active" : undefined}
+          onClick={() => props.onUpvote(prompt)}
+        >
           {alreadyVoted ? "Upvoted" : "Upvote"}
         </Button>
         <Button appearance="secondary" onClick={() => props.onCopy(prompt)}>

@@ -32,6 +32,7 @@ export type PromptRecord = {
   author: string;
   usage: number;
   votes: number;
+  votersUpn: string[];
   votedByUpns: string[];
   tags: string[];
   examples?: string[];
