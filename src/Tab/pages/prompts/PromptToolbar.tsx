@@ -1,0 +1,76 @@
+import * as React from "react";
+import { Button, Dropdown, Input, Option } from "@fluentui/react-components";
+import { PromptSort } from "../../models/prompt";
+
+type Props = {
+  query: string;
+  appFilter: string;
+  teamFilter: string;
+  sortBy: PromptSort;
+  apps: string[];
+  teams: string[];
+  onQueryChange: (value: string) => void;
+  onAppChange: (value: string) => void;
+  onTeamChange: (value: string) => void;
+  onSortChange: (value: PromptSort) => void;
+  onClear: () => void;
+  onSubmitOpen: () => void;
+};
+
+export default function PromptToolbar(props: Props) {
+  return (
+    <section className="prompt-toolbar" aria-label="Prompt filters">
+      <Input
+        className="prompt-toolbar-search"
+        placeholder="Search prompts, tags, app, team, or author"
+        value={props.query}
+        onChange={(_, data) => props.onQueryChange(data.value)}
+      />
+
+      <Dropdown
+        className="prompt-toolbar-select"
+        selectedOptions={[props.appFilter]}
+        value={props.appFilter}
+        onOptionSelect={(_, data) => props.onAppChange(data.optionValue ?? "All")}
+      >
+        {props.apps.map((app) => (
+          <Option key={app} value={app}>
+            {app}
+          </Option>
+        ))}
+      </Dropdown>
+
+      <Dropdown
+        className="prompt-toolbar-select"
+        selectedOptions={[props.teamFilter]}
+        value={props.teamFilter}
+        onOptionSelect={(_, data) => props.onTeamChange(data.optionValue ?? "All")}
+      >
+        {props.teams.map((team) => (
+          <Option key={team} value={team}>
+            {team}
+          </Option>
+        ))}
+      </Dropdown>
+
+      <Dropdown
+        className="prompt-toolbar-select"
+        selectedOptions={[props.sortBy]}
+        value={props.sortBy === "popular" ? "Most popular" : "Most recent"}
+        onOptionSelect={(_, data) => props.onSortChange((data.optionValue as PromptSort) ?? "popular")}
+      >
+        <Option value="popular">Most popular</Option>
+        <Option value="recent">Most recent</Option>
+      </Dropdown>
+
+      <div className="prompt-toolbar-actions">
+        <Button appearance="subtle" onClick={props.onClear}>
+          Clear
+        </Button>
+        <Button appearance="primary" onClick={props.onSubmitOpen}>
+          Submit Prompt
+        </Button>
+      </div>
+    </section>
+  );
+}

@@ -1,0 +1,33 @@
+# --- TeamsFx / local env (secrets) ---
+env/.env.*.user
+env/.env.local
+.localConfigs
+.fx/
+.deployment
+
+# --- Build outputs ---
+dist/
+build/
+appPackage/build/
+coverage/
+
+# If your project outputs lib/, keep it; otherwise optional
+lib/
+
+# --- Dependencies ---
+node_modules/
+
+# --- Env files ---
+.env
+.env.*
+
+# Keep example envs if you use them
+!.env.example
+
+# --- Misc ---
+.DS_Store
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+env/

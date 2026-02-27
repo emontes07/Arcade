@@ -1,0 +1,119 @@
+import * as React from "react";
+import { Title1, Body1 } from "@fluentui/react-components";
+
+type UseCase = {
+  id: string;
+  title: string;
+  description: string;
+  icon: string;
+  color: string;
+  tags: string[];
+  action: "understanding" | "submit" | "mine" | "all";
+};
+
+const USE_CASES: UseCase[] = [
+  {
+    id: "uc-1",
+    title: "Understanding Use Cases",
+    description: "Learn how to write strong use cases, avoid duplicates, and what's coming next (agents, search, etc.).",
+    icon: "📚",
+    color: "#6264A7",
+    tags: ["Learning", "Guidelines"],
+    action: "understanding"
+  },
+  {
+    id: "uc-2",
+    title: "Submit Use Case",
+    description: "Submit a new use case with consistent fields so others can learn and reuse.",
+    icon: "✍️",
+    color: "#107C10",
+    tags: ["Create", "Contribute"],
+    action: "submit"
+  },
+  {
+    id: "uc-3",
+    title: "My Use Cases",
+    description: "View what you've submitted and add more context later (no edits, just additions later).",
+    icon: "👤",
+    color: "#0078D4",
+    tags: ["Personal", "Manage"],
+    action: "mine"
+  },
+  {
+    id: "uc-4",
+    title: "View All Use Cases",
+    description: "Browse everything that's been submitted to learn and avoid duplicates.",
+    icon: "🔍",
+    color: "#DA3B01",
+    tags: ["Community", "Explore"],
+    action: "all"
+  }
+];
+
+function UseCaseCard({ useCase, onOpen }: { useCase: UseCase; onOpen: (action: UseCase['action']) => void }) {
+  return (
+    <article className="agent-card" aria-labelledby={useCase.id} style={{ cursor: "pointer" }}>
+      <div className="agent-header">
+        <div
+          className="agent-avatar"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: "2rem",
+            background: useCase.color,
+            color: "white",
+          }}
+        >
+          {useCase.icon}
+        </div>
+        <div style={{ flex: 1 }}>
+          <h3 id={useCase.id} className="agent-title">{useCase.title}</h3>
+          <p className="agent-sub" style={{ marginTop: 4 }}>{useCase.description}</p>
+          <div className="agent-tags" style={{ marginTop: 10 }}>
+            {useCase.tags.map(t => (
+              <span key={t} className="agent-tag" style={{ backgroundColor: useCase.color + "14", color: useCase.color }}>
+                {t}
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="agent-actions" style={{ marginTop: 12 }}>
+        <button
+          className="btn"
+          style={{ background: useCase.color, flex: 1 }}
+          onClick={() => onOpen(useCase.action)}
+        >
+          Open
+        </button>
+      </div>
+    </article>
+  );
+}
+
+export default function UseCasesHubPage(props: {
+  onGo: (dest: "understanding" | "submit" | "mine" | "all") => void;
+}) {
+  return (
+    <div>
+      <div style={{ marginBottom: 12 }}>
+        <Title1 style={{ display: "block", marginBottom: 6 }}>Use Cases Hub</Title1>
+        <Body1 style={{ display: "block", marginBottom: 12 }}>
+          Capture, share, and explore real-world Copilot use cases across the business.
+        </Body1>
+      </div>
+
+      <div className="agent-grid">
+        {USE_CASES.map(useCase => (
+          <UseCaseCard
+            key={useCase.id}
+            useCase={useCase}
+            onOpen={(action) => props.onGo(action)}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
