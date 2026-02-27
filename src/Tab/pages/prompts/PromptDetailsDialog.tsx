@@ -45,6 +45,16 @@ function formatDateTime(value: string): string {
   }).format(parsed);
 }
 
+function getCommentAuthorLabel(comment: PromptComment): string {
+  const name = (comment.createdByName || "").trim();
+  if (name && name.toLowerCase() !== "unknown") return name;
+
+  const upn = (comment.createdByUpn || "").trim();
+  if (upn && upn.toLowerCase() !== "unknown@unknown") return upn;
+
+  return "Unknown";
+}
+
 function formatBytes(size: number): string {
   if (!Number.isFinite(size) || size < 0) return "0 B";
   if (size < 1024) return `${size} B`;
@@ -223,13 +233,22 @@ export default function PromptDetailsDialog(props: Props) {
     setCommentsError(null);
 
     try {
+      const createdByUpn = (currentUser.upn || "").trim() || "unknown@unknown";
+      const rawName = (currentUser.name || "").trim();
+      const createdByName =
+        rawName && rawName.toLowerCase() !== "unknown"
+          ? rawName
+          : createdByUpn !== "unknown@unknown"
+            ? createdByUpn
+            : "Unknown";
+
       const response = await fetch(`/api/prompts/${encodeURIComponent(prompt.id)}/comments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           text,
-          createdByUpn: currentUser.upn,
-          createdByName: currentUser.name,
+          createdByUpn,
+          createdByName,
         }),
       });
       const payload = (await response.json().catch(() => null)) as { error?: string } | PromptComment | null;
@@ -424,7 +443,7 @@ export default function PromptDetailsDialog(props: Props) {
                         {comments.map((comment) => (
                           <li key={comment.id} className="prompt-comment-item">
                             <Text block size={200} weight="semibold">
-                              {comment.createdByName}
+                              {getCommentAuthorLabel(comment)}
                             </Text>
                             <Text block size={100} className="prompt-comment-meta">
                               {formatDateTime(comment.createdAt)}
