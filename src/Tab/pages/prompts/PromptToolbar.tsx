@@ -18,6 +18,9 @@ type Props = {
 };
 
 export default function PromptToolbar(props: Props) {
+  const sortLabel =
+    props.sortBy === "top" ? "Top" : props.sortBy === "recent" ? "Most recent" : "Most popular";
+
   return (
     <section className="prompt-toolbar" aria-label="Prompt filters">
       <Input
@@ -56,11 +59,12 @@ export default function PromptToolbar(props: Props) {
       <Dropdown
         className="prompt-toolbar-select"
         selectedOptions={[props.sortBy]}
-        value={props.sortBy === "popular" ? "Most popular" : "Most recent"}
+        value={sortLabel}
         onOptionSelect={(_, data) => props.onSortChange((data.optionValue as PromptSort) ?? "popular")}
       >
         <Option value="popular">Most popular</Option>
         <Option value="recent">Most recent</Option>
+        <Option value="top">Top</Option>
       </Dropdown>
 
       <div className="prompt-toolbar-actions">

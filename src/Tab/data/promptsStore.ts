@@ -8,7 +8,6 @@ type StorageLike = {
 };
 
 const memoryPrompts: PromptRecord[] = [];
-const promptVotes = new Map<string, Set<string>>();
 
 function getStorage(): StorageLike | undefined {
   const maybeStorage = (globalThis as { localStorage?: StorageLike }).localStorage;
@@ -16,11 +15,18 @@ function getStorage(): StorageLike | undefined {
 }
 
 function withDefaults(prompt: PromptRecord): PromptRecord {
-  const voteCount = typeof prompt.voteCount === "number" ? prompt.voteCount : Math.max(0, prompt.usage ?? 0);
+  const votes =
+    typeof prompt.votes === "number"
+      ? Math.max(0, prompt.votes)
+      : typeof prompt.voteCount === "number"
+        ? Math.max(0, prompt.voteCount)
+        : Math.max(0, prompt.usage ?? 0);
   return {
     ...prompt,
     tags: Array.isArray(prompt.tags) ? prompt.tags : [],
-    voteCount,
+    votes,
+    votedByUpns: Array.isArray(prompt.votedByUpns) ? prompt.votedByUpns : [],
+    voteCount: votes,
   };
 }
 
@@ -102,7 +108,8 @@ export function addPrompt(prompt: PromptRecord): PromptRecord {
   const created: PromptRecord = withDefaults({
     ...prompt,
     updatedAt: prompt.updatedAt || now,
-    voteCount: typeof prompt.voteCount === "number" ? prompt.voteCount : 0,
+    votes: typeof prompt.votes === "number" ? Math.max(0, prompt.votes) : 0,
+    votedByUpns: Array.isArray(prompt.votedByUpns) ? prompt.votedByUpns : [],
   });
 
   const next = [created, ...readAll()];
@@ -125,31 +132,33 @@ export function updatePromptUsage(id: string, delta = 1): void {
   notify();
 }
 
-export function votePrompt(promptId: string, voterUpn: string): PromptRecord | null {
-  const voterKey = voterUpn.trim().toLowerCase();
+export function upvotePrompt(promptId: string, upn: string): PromptRecord | null {
+  const voterKey = upn.trim().toLowerCase();
   if (!voterKey) return null;
 
-  const votedByPrompt = promptVotes.get(promptId) ?? new Set<string>();
-  const alreadyVoted = votedByPrompt.has(voterKey);
   const now = new Date().toISOString();
+  let hasChanges = false;
 
   let votedPrompt: PromptRecord | null = null;
   const updated = readAll().map((prompt) => {
     if (prompt.id !== promptId) return prompt;
 
-    if (!alreadyVoted) {
-      votedByPrompt.add(voterKey);
-      promptVotes.set(promptId, votedByPrompt);
+    const votedByUpns = Array.isArray(prompt.votedByUpns) ? prompt.votedByUpns : [];
+    const alreadyVoted = votedByUpns.some((existing) => existing.toLowerCase() === voterKey);
+    if (alreadyVoted) {
+      votedPrompt = prompt;
+      return prompt;
     }
 
-    const nextVoteCount = alreadyVoted
-      ? prompt.voteCount ?? Math.max(0, prompt.usage)
-      : (prompt.voteCount ?? Math.max(0, prompt.usage)) + 1;
+    const nextVotes = Math.max(0, prompt.votes ?? 0) + 1;
+    const nextVotedByUpns = [...votedByUpns, upn.trim()];
+    hasChanges = true;
 
     votedPrompt = {
       ...prompt,
-      voteCount: nextVoteCount,
-      usage: nextVoteCount,
+      votes: nextVotes,
+      votedByUpns: nextVotedByUpns,
+      voteCount: nextVotes,
       updatedAt: now,
     };
 
@@ -157,10 +166,15 @@ export function votePrompt(promptId: string, voterUpn: string): PromptRecord | n
   });
 
   if (!votedPrompt) return null;
+  if (!hasChanges) return votedPrompt;
 
   writeAll(updated);
   notify();
   return votedPrompt;
+}
+
+export function votePrompt(promptId: string, voterUpn: string): PromptRecord | null {
+  return upvotePrompt(promptId, voterUpn);
 }
 
 export function seedPromptsIfEmpty(seed: PromptRecord[]) {

@@ -1,4 +1,4 @@
-export type PromptSort = "popular" | "recent";
+export type PromptSort = "popular" | "recent" | "top";
 
 export type PromptRecord = {
   id: string;
@@ -10,6 +10,8 @@ export type PromptRecord = {
   text: string;
   author: string;
   usage: number;
+  votes: number;
+  votedByUpns: string[];
   tags: string[];
   examples?: string[];
   updatedAt: string;

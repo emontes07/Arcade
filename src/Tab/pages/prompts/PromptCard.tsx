@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Badge, Button, Card, Text, makeStyles, tokens } from "@fluentui/react-components";
 import { PromptRecord } from "../../models/prompt";
+import { getAppIcon } from "../../ui/appIcons";
 
 const useStyles = makeStyles({
   card: {
@@ -20,6 +21,12 @@ const useStyles = makeStyles({
     fontSize: "18px",
     lineHeight: "24px",
   },
+  titleRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: "10px",
+    minWidth: 0,
+  },
   meta: {
     color: tokens.colorNeutralForeground3,
   },
@@ -37,26 +44,36 @@ const useStyles = makeStyles({
 
 type Props = {
   prompt: PromptRecord;
-  onCopy: (prompt: PromptRecord) => void;
-  onRun: (prompt: PromptRecord) => void;
+  currentUserUpn: string;
+  onCopy: (prompt: PromptRecord) => void | Promise<void>;
+  onShare: (prompt: PromptRecord) => void | Promise<void>;
   onDetails: (prompt: PromptRecord) => void;
+  onUpvote: (prompt: PromptRecord) => void;
 };
 
 export default function PromptCard(props: Props) {
   const styles = useStyles();
   const { prompt } = props;
+  const currentUpn = props.currentUserUpn.trim().toLowerCase();
+  const alreadyVoted =
+    !!currentUpn && prompt.votedByUpns.some((upn) => upn.trim().toLowerCase() === currentUpn);
 
   return (
     <Card className={styles.card}>
       <div className={styles.header}>
         <div>
-          <h3 className={styles.title}>{prompt.title}</h3>
+          <div className={styles.titleRow}>
+            <span className="prompt-app-icon" aria-hidden="true">
+              {getAppIcon(prompt.app)}
+            </span>
+            <h3 className={styles.title}>{prompt.title}</h3>
+          </div>
           <Text size={200} className={styles.meta}>
             {prompt.app} • {prompt.team} • by {prompt.author}
           </Text>
         </div>
         <Text size={200} className={styles.meta}>
-          Usage: {prompt.usage}
+          Usage: {prompt.usage} • Votes: {prompt.votes}
         </Text>
       </div>
 
@@ -71,11 +88,14 @@ export default function PromptCard(props: Props) {
       </div>
 
       <div className={styles.actions}>
+        <Button appearance="secondary" onClick={() => props.onUpvote(prompt)} disabled={alreadyVoted}>
+          {alreadyVoted ? "Upvoted" : "Upvote"}
+        </Button>
         <Button appearance="secondary" onClick={() => props.onCopy(prompt)}>
           Copy
         </Button>
-        <Button appearance="primary" onClick={() => props.onRun(prompt)}>
-          Run
+        <Button appearance="primary" onClick={() => props.onShare(prompt)}>
+          Share
         </Button>
         <Button appearance="subtle" onClick={() => props.onDetails(prompt)}>
           Details

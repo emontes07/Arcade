@@ -1,13 +1,14 @@
 import * as React from "react";
 import { Body1, MessageBar, MessageBarBody, Title1 } from "@fluentui/react-components";
+import * as microsoftTeams from "@microsoft/teams-js";
 import { PromptPreferences, PromptRecord, PromptSort } from "../models/prompt";
 import { PROMPTS_SEED } from "../data/promptsSeed";
 import {
   addPrompt,
   getAllPrompts,
+  upvotePrompt,
   seedPromptsIfEmpty,
   subscribePrompts,
-  updatePromptUsage,
 } from "../data/promptsStore";
 import { useCurrentUser } from "../hooks/useCurrentUser";
 import PromptToolbar from "./prompts/PromptToolbar";
@@ -44,7 +45,8 @@ function loadPreferences(): PromptPreferences {
     const raw = localStorage.getItem(PREFERENCES_KEY);
     if (!raw) return DEFAULT_PREFS;
     const parsed = JSON.parse(raw) as Partial<PromptPreferences>;
-    const sortBy: PromptSort = parsed.sortBy === "recent" ? "recent" : "popular";
+    const sortBy: PromptSort =
+      parsed.sortBy === "recent" || parsed.sortBy === "top" ? parsed.sortBy : "popular";
     return {
       query: typeof parsed.query === "string" ? parsed.query : "",
       appFilter: typeof parsed.appFilter === "string" ? parsed.appFilter : "All",
@@ -78,7 +80,6 @@ export default function PromptsPage() {
   const [selectedPrompt, setSelectedPrompt] = React.useState<PromptRecord | null>(null);
   const [statusMessage, setStatusMessage] = React.useState<string | null>(null);
   const [statusIntent, setStatusIntent] = React.useState<"success" | "error">("success");
-  const [runnerResult, setRunnerResult] = React.useState("Run a prompt to see a simulated response.");
   const [showSubmit, setShowSubmit] = React.useState(false);
   const [submitForm, setSubmitForm] = React.useState<SubmitForm>(EMPTY_SUBMIT_FORM);
 
@@ -136,6 +137,11 @@ export default function PromptsPage() {
       return items;
     }
 
+    if (sortBy === "top") {
+      items.sort((a, b) => b.votes - a.votes || b.updatedAt.localeCompare(a.updatedAt));
+      return items;
+    }
+
     items.sort((a, b) => b.usage - a.usage || b.updatedAt.localeCompare(a.updatedAt));
     return items;
   }, [prompts, appFilter, teamFilter, debouncedQuery, sortBy]);
@@ -147,21 +153,57 @@ export default function PromptsPage() {
     setSortBy("popular");
   }
 
-  function copyPrompt(prompt: PromptRecord) {
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(prompt.text);
-      setStatusMessage("Copied prompt to clipboard.");
-      setStatusIntent("success");
-      return;
+  async function copyToClipboard(value: string): Promise<boolean> {
+    if (!navigator.clipboard) return false;
+    try {
+      await navigator.clipboard.writeText(value);
+      return true;
+    } catch {
+      return false;
     }
-    setStatusMessage("Clipboard is unavailable in this context.");
-    setStatusIntent("error");
   }
 
-  function runPrompt(prompt: PromptRecord) {
-    updatePromptUsage(prompt.id, 1);
-    setRunnerResult(`Simulated result for: ${prompt.title}`);
-    setStatusMessage("Ran prompt (simulated).");
+  async function copyPrompt(prompt: PromptRecord) {
+    const copied = await copyToClipboard(prompt.text);
+    setStatusMessage(copied ? "Copied prompt to clipboard." : "Clipboard is unavailable in this context.");
+    setStatusIntent(copied ? "success" : "error");
+  }
+
+  async function sharePrompt(prompt: PromptRecord) {
+    const shareText = `Prompt: ${prompt.title}\n\n${prompt.text}`;
+    const shareUrl = typeof window !== "undefined" ? window.location.href : "https://teams.microsoft.com";
+
+    try {
+      await microsoftTeams.app.initialize();
+      if (microsoftTeams.sharing.isSupported()) {
+        await microsoftTeams.sharing.shareWebContent({
+          content: [{ type: "URL", url: shareUrl, message: shareText, preview: false }],
+        });
+        setStatusMessage("Opened Teams share dialog.");
+        setStatusIntent("success");
+        return;
+      }
+    } catch {
+      // Fall through to clipboard fallback.
+    }
+
+    const copied = await copyToClipboard(shareText);
+    setStatusMessage(
+      copied
+        ? "Teams share unavailable. Copied share text to clipboard."
+        : "Teams share and clipboard are unavailable in this context."
+    );
+    setStatusIntent(copied ? "success" : "error");
+  }
+
+  function upvote(prompt: PromptRecord) {
+    const updated = upvotePrompt(prompt.id, currentUser.upn);
+    if (!updated) {
+      setStatusMessage("Could not upvote this prompt.");
+      setStatusIntent("error");
+      return;
+    }
+    setStatusMessage("Thanks for your vote.");
     setStatusIntent("success");
   }
 
@@ -207,6 +249,8 @@ export default function PromptsPage() {
         app: created.app || "General",
         team: created.team || "General",
         usage: typeof created.usage === "number" ? created.usage : 0,
+        votes: typeof created.votes === "number" ? created.votes : 0,
+        votedByUpns: Array.isArray(created.votedByUpns) ? created.votedByUpns : [],
         tags: Array.isArray(created.tags) ? created.tags : [],
         createdAt: created.createdAt || new Date().toISOString(),
         updatedAt: created.updatedAt || new Date().toISOString(),
@@ -254,9 +298,11 @@ export default function PromptsPage() {
           <PromptCard
             key={prompt.id}
             prompt={prompt}
+            currentUserUpn={currentUser.upn}
             onCopy={copyPrompt}
-            onRun={runPrompt}
+            onShare={sharePrompt}
             onDetails={(item) => setSelectedPrompt(item)}
+            onUpvote={upvote}
           />
         ))}
       </div>
@@ -264,12 +310,11 @@ export default function PromptsPage() {
       <PromptDetailsDialog
         open={!!selectedPrompt}
         prompt={selectedPrompt}
-        resultMessage={runnerResult}
         onOpenChange={(open) => {
           if (!open) setSelectedPrompt(null);
         }}
         onCopy={copyPrompt}
-        onRun={runPrompt}
+        onShare={sharePrompt}
       />
 
       <PromptSubmitDialog
