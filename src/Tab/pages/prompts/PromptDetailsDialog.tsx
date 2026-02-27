@@ -80,14 +80,27 @@ function isImageAttachment(attachment: AttachmentRecord): boolean {
   return (attachment.contentType || "").toLowerCase().startsWith("image/");
 }
 
+function getApiError(payload: unknown): string {
+  if (
+    payload &&
+    typeof payload === "object" &&
+    !Array.isArray(payload) &&
+    typeof (payload as { error?: unknown }).error === "string"
+  ) {
+    return (payload as { error: string }).error;
+  }
+
+  return "";
+}
+
 async function fetchAttachments(promptId: string): Promise<AttachmentRecord[]> {
   const response = await fetch(`/api/prompts/${encodeURIComponent(promptId)}/attachments`);
   const payload = (await response.json().catch(() => null)) as AttachmentRecord[] | { error?: string } | null;
   if (!response.ok) {
-    const errorMessage =
-      payload && typeof payload === "object" && !Array.isArray(payload) && typeof payload.error === "string"
-        ? payload.error
-        : "Could not load attachments.";
+    const errorMessage = getApiError(payload) || "Could not load attachments.";
+    if (response.status === 404 && errorMessage.toLowerCase() === "prompt not found") {
+      return [];
+    }
     throw new Error(errorMessage);
   }
 
@@ -115,10 +128,10 @@ async function fetchCommentsPage(
     | null;
 
   if (!response.ok) {
-    const errorMessage =
-      payload && typeof payload === "object" && !Array.isArray(payload) && typeof payload.error === "string"
-        ? payload.error
-        : "Could not load comments.";
+    const errorMessage = getApiError(payload) || "Could not load comments.";
+    if (response.status === 404 && errorMessage.toLowerCase() === "prompt not found") {
+      return { items: [], nextSkip: null };
+    }
     throw new Error(errorMessage);
   }
 

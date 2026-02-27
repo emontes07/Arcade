@@ -305,10 +305,6 @@ export function registerPromptsRoutes(ex: any) {
       return res.status(400).json({ error: "Missing prompt id" });
     }
 
-    if (!promptExists(promptId)) {
-      return res.status(404).json({ error: "Prompt not found" });
-    }
-
     return res.status(200).json(listPromptAttachments(promptId));
   });
 
@@ -316,10 +312,6 @@ export function registerPromptsRoutes(ex: any) {
     const promptId = toNonEmptyString(req.params.id);
     if (!promptId) {
       return res.status(400).json({ error: "Missing prompt id" });
-    }
-
-    if (!promptExists(promptId)) {
-      return res.status(404).json({ error: "Prompt not found" });
     }
 
     return upload.single("file")(req, res, (error) => {

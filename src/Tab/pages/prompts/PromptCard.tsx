@@ -9,6 +9,15 @@ const useStyles = makeStyles({
     display: "grid",
     gap: "12px",
     padding: "16px",
+    backgroundColor: tokens.colorNeutralBackground1,
+    borderRadius: "12px",
+    boxShadow: "0 6px 18px rgba(12, 18, 26, 0.08)",
+    transition: "transform 0.12s ease, box-shadow 0.12s ease",
+    willChange: "transform",
+    ":hover": {
+      transform: "translateY(-4px)",
+      boxShadow: "0 12px 24px rgba(12, 18, 26, 0.12)",
+    },
   },
   header: {
     display: "flex",
