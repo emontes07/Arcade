@@ -29,7 +29,40 @@ function normalizeUpnList(items: string[]): string[] {
   return normalized;
 }
 
+function normalizeIdentityValue(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function isUnknownIdentity(value: string): boolean {
+  const key = value.trim().toLowerCase();
+  return !key || key === "unknown" || key === "unknown@unknown";
+}
+
+function resolvePromptAuthor(author: string, createdByName: string, createdByUpn: string): string {
+  const candidates = [author, createdByName, createdByUpn];
+  for (const candidate of candidates) {
+    if (!isUnknownIdentity(candidate)) return candidate.trim();
+  }
+  return "Unknown";
+}
+
 function withDefaults(prompt: PromptRecord): PromptRecord {
+  const rawAuthor = normalizeIdentityValue((prompt as Partial<PromptRecord>).author);
+  const rawCreatedByUpn = normalizeIdentityValue((prompt as Partial<PromptRecord>).createdByUpn);
+  const rawCreatedByName = normalizeIdentityValue((prompt as Partial<PromptRecord>).createdByName);
+
+  const createdByUpn = !isUnknownIdentity(rawCreatedByUpn)
+    ? rawCreatedByUpn
+    : rawAuthor.includes("@")
+      ? rawAuthor
+      : "";
+  const createdByName = !isUnknownIdentity(rawCreatedByName)
+    ? rawCreatedByName
+    : !rawAuthor.includes("@") && !isUnknownIdentity(rawAuthor)
+      ? rawAuthor
+      : "";
+  const author = resolvePromptAuthor(rawAuthor, createdByName, createdByUpn);
+
   const votersUpn = normalizeUpnList(
     Array.isArray(prompt.votersUpn)
       ? prompt.votersUpn
@@ -52,6 +85,9 @@ function withDefaults(prompt: PromptRecord): PromptRecord {
 
   return {
     ...prompt,
+    author,
+    createdByUpn,
+    createdByName,
     tags: Array.isArray(prompt.tags) ? prompt.tags : [],
     attachments: Array.isArray(prompt.attachments)
       ? prompt.attachments.filter(isAttachmentRecord).map(normalizeAttachmentRecord)

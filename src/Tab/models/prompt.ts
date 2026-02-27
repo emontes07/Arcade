@@ -43,8 +43,8 @@ export type PromptRecord = {
   // API-compatible fields
   promptText?: string;
   description?: string;
-  createdByUpn?: string;
-  createdByName?: string;
+  createdByUpn: string;
+  createdByName: string;
   voteCount?: number;
 
   createdAt: string;

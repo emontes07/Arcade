@@ -55,6 +55,20 @@ function getCommentAuthorLabel(comment: PromptComment): string {
   return "Unknown";
 }
 
+function getPromptAuthorLabel(prompt: PromptRecord): string {
+  const candidates = [prompt.author, prompt.createdByName, prompt.createdByUpn].map((value) =>
+    typeof value === "string" ? value.trim() : ""
+  );
+
+  for (const candidate of candidates) {
+    const key = candidate.toLowerCase();
+    if (!candidate || key === "unknown" || key === "unknown@unknown") continue;
+    return candidate;
+  }
+
+  return "Unknown";
+}
+
 function formatBytes(size: number): string {
   if (!Number.isFinite(size) || size < 0) return "0 B";
   if (size < 1024) return `${size} B`;
@@ -82,17 +96,17 @@ async function fetchAttachments(promptId: string): Promise<AttachmentRecord[]> {
 
 type CommentsPageResponse = {
   items: PromptComment[];
-  nextCursor: string | null;
+  nextSkip: number | null;
 };
 
 async function fetchCommentsPage(
   promptId: string,
-  cursor: string | null = null,
-  limit = 20
+  skip = 0,
+  take = 20
 ): Promise<CommentsPageResponse> {
   const params = new URLSearchParams();
-  params.set("limit", String(limit));
-  if (cursor) params.set("cursor", cursor);
+  params.set("skip", String(skip));
+  params.set("take", String(take));
 
   const response = await fetch(`/api/prompts/${encodeURIComponent(promptId)}/comments?${params.toString()}`);
   const payload = (await response.json().catch(() => null)) as
@@ -116,11 +130,14 @@ async function fetchCommentsPage(
   ) {
     return {
       items: (payload as CommentsPageResponse).items,
-      nextCursor: (payload as CommentsPageResponse).nextCursor ?? null,
+      nextSkip:
+        typeof (payload as CommentsPageResponse).nextSkip === "number"
+          ? (payload as CommentsPageResponse).nextSkip
+          : null,
     };
   }
 
-  return { items: [], nextCursor: null };
+  return { items: [], nextSkip: null };
 }
 
 export default function PromptDetailsDialog(props: Props) {
@@ -134,7 +151,7 @@ export default function PromptDetailsDialog(props: Props) {
   const [commentsLoading, setCommentsLoading] = React.useState(false);
   const [commentsLoadingMore, setCommentsLoadingMore] = React.useState(false);
   const [commentsError, setCommentsError] = React.useState<string | null>(null);
-  const [nextCommentsCursor, setNextCommentsCursor] = React.useState<string | null>(null);
+  const [nextCommentsSkip, setNextCommentsSkip] = React.useState<number | null>(null);
   const [commentText, setCommentText] = React.useState("");
   const [isSubmittingComment, setIsSubmittingComment] = React.useState(false);
 
@@ -171,12 +188,12 @@ export default function PromptDetailsDialog(props: Props) {
     setCommentsError(null);
 
     try {
-      const page = await fetchCommentsPage(prompt.id);
+      const page = await fetchCommentsPage(prompt.id, 0, 20);
       setComments(page.items);
-      setNextCommentsCursor(page.nextCursor);
+      setNextCommentsSkip(page.nextSkip);
     } catch (error: unknown) {
       setComments([]);
-      setNextCommentsCursor(null);
+      setNextCommentsSkip(null);
       setCommentsError(error instanceof Error ? error.message : "Could not load comments.");
     } finally {
       setCommentsLoading(false);
@@ -268,14 +285,14 @@ export default function PromptDetailsDialog(props: Props) {
   }
 
   async function onLoadMoreComments() {
-    if (!prompt || !nextCommentsCursor || commentsLoadingMore) return;
+    if (!prompt || nextCommentsSkip === null || commentsLoadingMore) return;
     setCommentsLoadingMore(true);
     setCommentsError(null);
 
     try {
-      const page = await fetchCommentsPage(prompt.id, nextCommentsCursor);
+      const page = await fetchCommentsPage(prompt.id, nextCommentsSkip, 20);
       setComments((current) => [...current, ...page.items]);
-      setNextCommentsCursor(page.nextCursor);
+      setNextCommentsSkip(page.nextSkip);
     } catch (error: unknown) {
       setCommentsError(error instanceof Error ? error.message : "Could not load more comments.");
     } finally {
@@ -286,6 +303,7 @@ export default function PromptDetailsDialog(props: Props) {
   if (!prompt) return null;
 
   const updatedLabel = formatDate(prompt.updatedAt || prompt.createdAt);
+  const authorLabel = getPromptAuthorLabel(prompt);
 
   return (
     <Dialog
@@ -313,7 +331,7 @@ export default function PromptDetailsDialog(props: Props) {
                     Team: {prompt.team}
                   </Text>
                   <Text as="span" size={200} className="prompt-details-meta-pill">
-                    Author: {prompt.author}
+                    Author: {authorLabel}
                   </Text>
                   <Text as="span" size={200} className="prompt-details-meta-pill">
                     Updated: {updatedLabel}
@@ -472,9 +490,9 @@ export default function PromptDetailsDialog(props: Props) {
                         </ul>
                       )}
 
-                      {nextCommentsCursor && (
+                      {nextCommentsSkip !== null && (
                         <Button appearance="secondary" onClick={onLoadMoreComments} disabled={commentsLoadingMore}>
-                          {commentsLoadingMore ? "Loading..." : "Load more"}
+                          {commentsLoadingMore ? "Loading..." : "Load older comments"}
                         </Button>
                       )}
                     </div>

@@ -52,6 +52,20 @@ type Props = {
   onUpvote: (prompt: PromptRecord) => void;
 };
 
+function getPromptAuthorLabel(prompt: PromptRecord): string {
+  const candidates = [prompt.author, prompt.createdByName, prompt.createdByUpn].map((value) =>
+    typeof value === "string" ? value.trim() : ""
+  );
+
+  for (const candidate of candidates) {
+    const key = candidate.toLowerCase();
+    if (!candidate || key === "unknown" || key === "unknown@unknown") continue;
+    return candidate;
+  }
+
+  return "Unknown";
+}
+
 export default function PromptCard(props: Props) {
   const styles = useStyles();
   const { prompt } = props;
@@ -64,6 +78,7 @@ export default function PromptCard(props: Props) {
   const currentUpn = props.currentUserUpn.trim().toLowerCase();
   const alreadyVoted =
     !!currentUpn && voters.some((upn) => upn.trim().toLowerCase() === currentUpn);
+  const authorLabel = getPromptAuthorLabel(prompt);
 
   return (
     <Card className={styles.card}>
@@ -76,7 +91,7 @@ export default function PromptCard(props: Props) {
             <h3 className={styles.title}>{prompt.title}</h3>
           </div>
           <Text size={200} className={styles.meta}>
-            {appEntry.label} • {prompt.team} • by {prompt.author}
+            {appEntry.label} • {prompt.team} • by {authorLabel}
           </Text>
         </div>
         <Text size={200} className={styles.meta}>

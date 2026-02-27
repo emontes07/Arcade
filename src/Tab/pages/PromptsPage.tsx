@@ -7,6 +7,7 @@ import { PROMPTS_SEED } from "../data/promptsSeed";
 import {
   addPrompt,
   getAllPrompts,
+  updatePromptUsage,
   upvotePrompt,
   seedPromptsIfEmpty,
   subscribePrompts,
@@ -22,6 +23,8 @@ const PREFERENCES_KEY = "adoptionArcade.prompts.filters.v1";
 const ALL_APP_FILTER = "all";
 
 type SubmitForm = {
+  app: string;
+  team: string;
   title: string;
   promptText: string;
   attachments: File[];
@@ -35,6 +38,8 @@ const DEFAULT_PREFS: PromptPreferences = {
 };
 
 const EMPTY_SUBMIT_FORM: SubmitForm = {
+  app: "",
+  team: "",
   title: "",
   promptText: "",
   attachments: [],
@@ -42,6 +47,19 @@ const EMPTY_SUBMIT_FORM: SubmitForm = {
 
 function normalize(value: string): string {
   return value.trim().toLowerCase();
+}
+
+function resolvePromptAuthor(author?: string, createdByName?: string, createdByUpn?: string): string {
+  const candidates = [author, createdByName, createdByUpn]
+    .map((value) => (typeof value === "string" ? value.trim() : ""));
+
+  for (const candidate of candidates) {
+    const key = candidate.toLowerCase();
+    if (!candidate || key === "unknown" || key === "unknown@unknown") continue;
+    return candidate;
+  }
+
+  return "Unknown";
 }
 
 function loadPreferences(): PromptPreferences {
@@ -185,6 +203,9 @@ export default function PromptsPage() {
 
   async function copyPrompt(prompt: PromptRecord) {
     const copied = await copyToClipboard(prompt.text);
+    if (copied) {
+      updatePromptUsage(prompt.id, 1);
+    }
     setStatusMessage(copied ? "Copied prompt to clipboard." : "Clipboard is unavailable in this context.");
     setStatusIntent(copied ? "success" : "error");
   }
@@ -236,7 +257,7 @@ export default function PromptsPage() {
 
   async function submitPrompt() {
     const form = submitForm;
-    if (!form.title.trim() || !form.promptText.trim()) {
+    if (!form.app.trim() || !form.team.trim() || !form.title.trim() || !form.promptText.trim()) {
       setStatusMessage("Please fill all required fields.");
       setStatusIntent("error");
       return;
@@ -251,6 +272,8 @@ export default function PromptsPage() {
           promptText: form.promptText.trim(),
           createdByUpn: currentUser.upn,
           createdByName: currentUser.name,
+          app: form.app.trim(),
+          team: form.team.trim(),
         }),
       });
 
@@ -258,7 +281,7 @@ export default function PromptsPage() {
 
       if (!response.ok) {
         if ((payload as ApiErrorPayload).error === "Validation failed") {
-          setStatusMessage("Please add a title and prompt text, then try again.");
+          setStatusMessage("Please choose app/department and add title/prompt text, then try again.");
         } else {
           setStatusMessage("Could not submit prompt right now. Please try again.");
         }
@@ -267,6 +290,9 @@ export default function PromptsPage() {
       }
 
       const created = payload as PromptRecord;
+      const createdByUpn = (created.createdByUpn || "").trim();
+      const createdByName = (created.createdByName || "").trim();
+      const author = resolvePromptAuthor(created.author, createdByName, createdByUpn);
       let uploadedAttachmentsCount = 0;
       let failedAttachmentsCount = 0;
 
@@ -299,9 +325,11 @@ export default function PromptsPage() {
         id: created.id || uid(),
         title: created.title,
         text: created.text || form.promptText.trim(),
-        author: created.author || currentUser.name,
-        app: created.app || "General",
-        team: created.team || "General",
+        author,
+        createdByUpn,
+        createdByName,
+        app: created.app || form.app.trim(),
+        team: created.team || form.team.trim(),
         usage: typeof created.usage === "number" ? created.usage : 0,
         votes: typeof created.votes === "number" ? created.votes : 0,
         votersUpn: Array.isArray(created.votersUpn)

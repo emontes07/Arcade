@@ -187,6 +187,8 @@ type CreatePromptBody = {
   title?: unknown;
   promptText?: unknown;
   text?: unknown;
+  app?: unknown;
+  team?: unknown;
   description?: unknown;
   tags?: unknown;
   createdByUpn?: unknown;
@@ -237,11 +239,14 @@ export function registerPromptsRoutes(ex: any) {
     const promptText = toNonEmptyString(body.promptText || body.text);
     const createdByUpn = toNonEmptyString(body.createdByUpn);
     const createdByName = toNonEmptyString(body.createdByName);
+    const author = createdByName.trim() || createdByUpn.trim();
+    const app = toNonEmptyString(body.app);
+    const team = toNonEmptyString(body.team);
 
-    if (!title || !promptText || !createdByUpn || !createdByName) {
+    if (!title || !promptText || !createdByUpn || !createdByName || !app || !team) {
       return res.status(400).json({
         error: "Validation failed",
-        required: ["title", "promptText", "createdByUpn", "createdByName"],
+        required: ["title", "promptText", "createdByUpn", "createdByName", "app", "team"],
       });
     }
 
@@ -249,12 +254,12 @@ export function registerPromptsRoutes(ex: any) {
     const record: PromptRecord = {
       id: makeId(),
       title,
-      app: "General",
-      team: "General",
+      app,
+      team,
       text: promptText,
       promptText,
       description: toNonEmptyString(body.description) || undefined,
-      author: createdByName,
+      author,
       createdByUpn,
       createdByName,
       usage: 0,
@@ -375,17 +380,17 @@ export function registerPromptsRoutes(ex: any) {
       return res.status(404).json({ error: "Prompt not found" });
     }
 
-    const cursor = Math.max(0, toInt(req.query.cursor, 0));
-    const requestedLimit = toInt(req.query.limit, DEFAULT_COMMENTS_LIMIT);
-    const limit = Math.min(MAX_COMMENTS_LIMIT, Math.max(1, requestedLimit));
+    const skip = Math.max(0, toInt(req.query.skip, toInt(req.query.cursor, 0)));
+    const requestedTake = toInt(req.query.take, toInt(req.query.limit, DEFAULT_COMMENTS_LIMIT));
+    const take = Math.min(MAX_COMMENTS_LIMIT, Math.max(1, requestedTake));
 
     const ordered = listPromptCommentsNewestFirst(promptId);
-    const items = ordered.slice(cursor, cursor + limit);
-    const nextCursor = cursor + items.length < ordered.length ? String(cursor + items.length) : null;
+    const items = ordered.slice(skip, skip + take);
+    const nextSkip = skip + items.length < ordered.length ? skip + items.length : null;
 
     return res.status(200).json({
       items,
-      nextCursor,
+      nextSkip,
     });
   });
 

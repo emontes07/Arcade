@@ -7,13 +7,18 @@ import {
   DialogContent,
   DialogSurface,
   DialogTitle,
+  Dropdown,
   Field,
   Input,
+  Option,
   Text,
   Textarea,
 } from "@fluentui/react-components";
+import { APP_OPTIONS, DEPARTMENT_OPTIONS } from "../../../data/taxonomy";
 
 type SubmitValues = {
+  app: string;
+  team: string;
   title: string;
   promptText: string;
   attachments: File[];
@@ -32,6 +37,8 @@ export default function PromptSubmitDialog(props: Props) {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const hasErrors =
+    !values.app.trim() ||
+    !values.team.trim() ||
     !values.title.trim() ||
     !values.promptText.trim();
 
@@ -67,6 +74,34 @@ export default function PromptSubmitDialog(props: Props) {
           <DialogTitle>Submit your own prompt</DialogTitle>
           <DialogContent>
             <div className="prompt-submit-form">
+              <Field label="App" required>
+                <Dropdown
+                  selectedOptions={values.app ? [values.app] : []}
+                  value={values.app}
+                  placeholder="Select app"
+                  onOptionSelect={(_, data) => setField("app", data.optionValue ?? "")}
+                >
+                  {APP_OPTIONS.map((app) => (
+                    <Option key={app} value={app}>
+                      {app}
+                    </Option>
+                  ))}
+                </Dropdown>
+              </Field>
+              <Field label="Department" required>
+                <Dropdown
+                  selectedOptions={values.team ? [values.team] : []}
+                  value={values.team}
+                  placeholder="Select department"
+                  onOptionSelect={(_, data) => setField("team", data.optionValue ?? "")}
+                >
+                  {DEPARTMENT_OPTIONS.map((department) => (
+                    <Option key={department} value={department}>
+                      {department}
+                    </Option>
+                  ))}
+                </Dropdown>
+              </Field>
               <Field label="Title" required>
                 <Input value={values.title} onChange={(_, data) => setField("title", data.value)} />
               </Field>
