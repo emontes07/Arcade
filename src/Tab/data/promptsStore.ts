@@ -54,7 +54,7 @@ function withDefaults(prompt: PromptRecord): PromptRecord {
     ...prompt,
     tags: Array.isArray(prompt.tags) ? prompt.tags : [],
     attachments: Array.isArray(prompt.attachments)
-      ? prompt.attachments.filter(isAttachmentRecord)
+      ? prompt.attachments.filter(isAttachmentRecord).map(normalizeAttachmentRecord)
       : [],
     votes,
     votersUpn,
@@ -75,8 +75,15 @@ function isAttachmentRecord(item: unknown): item is AttachmentRecord {
     typeof attachment.url === "string" &&
     typeof attachment.uploadedByUpn === "string" &&
     typeof attachment.uploadedByName === "string" &&
-    typeof attachment.createdAt === "string"
+    (typeof attachment.uploadedAt === "string" || typeof attachment.createdAt === "string")
   );
+}
+
+function normalizeAttachmentRecord(attachment: AttachmentRecord): AttachmentRecord {
+  return {
+    ...attachment,
+    uploadedAt: attachment.uploadedAt || attachment.createdAt || new Date(0).toISOString(),
+  };
 }
 
 function isPromptRecord(item: unknown): item is PromptRecord {

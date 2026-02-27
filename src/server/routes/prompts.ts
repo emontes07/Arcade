@@ -10,6 +10,7 @@ import { AttachmentRecord, PromptComment, PromptRecord } from "../../Tab/models/
 const MAX_ATTACHMENT_SIZE_BYTES = 25 * 1024 * 1024;
 const DEFAULT_COMMENTS_LIMIT = 20;
 const MAX_COMMENTS_LIMIT = 100;
+const ALLOWED_ATTACHMENT_TYPES = new Set(["application/pdf"]);
 const uploadsDir = path.join(process.cwd(), "dist", "uploads");
 const attachmentsIndexPath = path.join(uploadsDir, "attachments.json");
 const commentsIndexPath = path.join(uploadsDir, "comments.json");
@@ -24,6 +25,11 @@ function ensureUploadsDir() {
 function normalizeFileName(originalName: string): string {
   const cleaned = path.basename(originalName).replace(/[^\w.-]+/g, "-");
   return cleaned.replace(/-+/g, "-").replace(/^-|-$/g, "") || "attachment";
+}
+
+function isSupportedAttachmentType(contentType: string): boolean {
+  if (!contentType) return false;
+  return contentType.startsWith("image/") || ALLOWED_ATTACHMENT_TYPES.has(contentType.toLowerCase());
 }
 
 const upload = multer({
@@ -43,6 +49,13 @@ const upload = multer({
   limits: {
     fileSize: MAX_ATTACHMENT_SIZE_BYTES,
   },
+  fileFilter: (_req, file, cb) => {
+    if (!isSupportedAttachmentType(file.mimetype || "")) {
+      cb(new Error("Only image and PDF attachments are allowed."));
+      return;
+    }
+    cb(null, true);
+  },
 });
 
 function isAttachmentRecord(item: unknown): item is AttachmentRecord {
@@ -57,8 +70,15 @@ function isAttachmentRecord(item: unknown): item is AttachmentRecord {
     typeof attachment.url === "string" &&
     typeof attachment.uploadedByUpn === "string" &&
     typeof attachment.uploadedByName === "string" &&
-    typeof attachment.createdAt === "string"
+    (typeof attachment.uploadedAt === "string" || typeof attachment.createdAt === "string")
   );
+}
+
+function normalizeAttachmentRecord(attachment: AttachmentRecord): AttachmentRecord {
+  return {
+    ...attachment,
+    uploadedAt: attachment.uploadedAt || attachment.createdAt || new Date(0).toISOString(),
+  };
 }
 
 function readAttachmentIndex(): AttachmentIndex {
@@ -74,7 +94,9 @@ function readAttachmentIndex(): AttachmentIndex {
     return Object.fromEntries(
       Object.entries(index).map(([promptId, attachments]) => [
         promptId,
-        Array.isArray(attachments) ? attachments.filter(isAttachmentRecord) : [],
+        Array.isArray(attachments)
+          ? attachments.filter(isAttachmentRecord).map(normalizeAttachmentRecord)
+          : [],
       ])
     );
   } catch {
@@ -93,7 +115,7 @@ function listPromptAttachments(promptId: string): AttachmentRecord[] {
 
   return items
     .slice()
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
 }
 
 function promptExists(promptId: string): boolean {
@@ -304,7 +326,8 @@ export function registerPromptsRoutes(ex: any) {
       }
 
       if (error) {
-        return res.status(400).json({ error: "Upload failed" });
+        const message = error instanceof Error && error.message ? error.message : "Upload failed";
+        return res.status(400).json({ error: message });
       }
 
       const file = (req as express.Request & { file?: Express.Multer.File }).file;
@@ -320,7 +343,7 @@ export function registerPromptsRoutes(ex: any) {
       const uploadedByName =
         toNonEmptyString((req.body as { uploadedByName?: unknown })?.uploadedByName) || "Unknown";
 
-      const createdAt = new Date().toISOString();
+      const uploadedAt = new Date().toISOString();
       const attachment: AttachmentRecord = {
         id: makeId(),
         promptId,
@@ -330,7 +353,7 @@ export function registerPromptsRoutes(ex: any) {
         url: `/uploads/${file.filename}`,
         uploadedByUpn,
         uploadedByName,
-        createdAt,
+        uploadedAt,
       };
 
       const index = readAttachmentIndex();

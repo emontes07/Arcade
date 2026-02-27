@@ -2,12 +2,17 @@ import * as React from "react";
 import { Button, Dropdown, Input, Option } from "@fluentui/react-components";
 import { PromptSort } from "../../models/prompt";
 
+type AppOption = {
+  value: string;
+  label: string;
+};
+
 type Props = {
   query: string;
   appFilter: string;
   teamFilter: string;
   sortBy: PromptSort;
-  apps: string[];
+  apps: AppOption[];
   teams: string[];
   onQueryChange: (value: string) => void;
   onAppChange: (value: string) => void;
@@ -20,6 +25,8 @@ type Props = {
 export default function PromptToolbar(props: Props) {
   const sortLabel =
     props.sortBy === "top" ? "Top" : props.sortBy === "recent" ? "Most recent" : "Most popular";
+  const selectedAppLabel =
+    props.apps.find((app) => app.value === props.appFilter)?.label ?? "All apps";
 
   return (
     <section className="prompt-toolbar" aria-label="Prompt filters">
@@ -33,12 +40,12 @@ export default function PromptToolbar(props: Props) {
       <Dropdown
         className="prompt-toolbar-select"
         selectedOptions={[props.appFilter]}
-        value={props.appFilter}
-        onOptionSelect={(_, data) => props.onAppChange(data.optionValue ?? "All")}
+        value={selectedAppLabel}
+        onOptionSelect={(_, data) => props.onAppChange(data.optionValue ?? props.apps[0]?.value ?? "all")}
       >
         {props.apps.map((app) => (
-          <Option key={app} value={app}>
-            {app}
+          <Option key={app.value} value={app.value}>
+            {app.label}
           </Option>
         ))}
       </Dropdown>

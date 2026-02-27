@@ -62,6 +62,10 @@ function formatBytes(size: number): string {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function isImageAttachment(attachment: AttachmentRecord): boolean {
+  return (attachment.contentType || "").toLowerCase().startsWith("image/");
+}
+
 async function fetchAttachments(promptId: string): Promise<AttachmentRecord[]> {
   const response = await fetch(`/api/prompts/${encodeURIComponent(promptId)}/attachments`);
   const payload = (await response.json().catch(() => null)) as AttachmentRecord[] | { error?: string } | null;
@@ -356,10 +360,10 @@ export default function PromptDetailsDialog(props: Props) {
                     Actions
                   </Text>
                   <div className="prompt-inline-actions">
-                    <Button appearance="secondary" onClick={() => props.onCopy(prompt)}>
+                    <Button appearance="primary" onClick={() => props.onCopy(prompt)}>
                       Copy
                     </Button>
-                    <Button appearance="primary" onClick={() => props.onShare(prompt)}>
+                    <Button appearance="secondary" onClick={() => props.onShare(prompt)}>
                       Share
                     </Button>
                   </div>
@@ -373,6 +377,7 @@ export default function PromptDetailsDialog(props: Props) {
                     <input
                       ref={fileInputRef}
                       type="file"
+                      accept="image/*,application/pdf"
                       className="prompt-attachments-input"
                       onChange={onAttachmentChange}
                     />
@@ -393,12 +398,28 @@ export default function PromptDetailsDialog(props: Props) {
                       <ul className="prompt-attachments-list">
                         {attachments.map((attachment) => (
                           <li key={attachment.id} className="prompt-attachment-item">
-                            <div>
+                            <div className="prompt-attachment-main">
+                              {isImageAttachment(attachment) && (
+                                <a
+                                  className="prompt-attachment-thumb-link"
+                                  href={attachment.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  aria-label={`Open image ${attachment.fileName}`}
+                                >
+                                  <img
+                                    src={attachment.url}
+                                    alt={attachment.fileName}
+                                    className="prompt-attachment-thumb"
+                                    loading="lazy"
+                                  />
+                                </a>
+                              )}
                               <Text block size={200} weight="semibold">
                                 {attachment.fileName}
                               </Text>
                               <Text block size={100}>
-                                {formatBytes(attachment.size)} • {formatDate(attachment.createdAt)}
+                                {formatBytes(attachment.size)} • {formatDate(attachment.uploadedAt || attachment.createdAt || "")}
                               </Text>
                             </div>
                             <a
@@ -426,35 +447,37 @@ export default function PromptDetailsDialog(props: Props) {
                     Comments
                   </Text>
                   <div className="prompt-comments-panel">
-                    {commentsLoading ? (
-                      <Text size={200}>Loading comments...</Text>
-                    ) : comments.length === 0 ? (
-                      <div className="prompt-comments-empty">
-                        <Text size={200}>No comments yet.</Text>
-                      </div>
-                    ) : (
-                      <ul className="prompt-comments-list">
-                        {comments.map((comment) => (
-                          <li key={comment.id} className="prompt-comment-item">
-                            <Text block size={200} weight="semibold">
-                              {getCommentAuthorLabel(comment)}
-                            </Text>
-                            <Text block size={100} className="prompt-comment-meta">
-                              {formatDateTime(comment.createdAt)}
-                            </Text>
-                            <Text block size={200} className="prompt-comment-text">
-                              {comment.text}
-                            </Text>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+                    <div className="prompt-comments-feed">
+                      {commentsLoading ? (
+                        <Text size={200}>Loading comments...</Text>
+                      ) : comments.length === 0 ? (
+                        <div className="prompt-comments-empty">
+                          <Text size={200}>No comments yet.</Text>
+                        </div>
+                      ) : (
+                        <ul className="prompt-comments-list">
+                          {comments.map((comment) => (
+                            <li key={comment.id} className="prompt-comment-item">
+                              <Text block size={200} weight="semibold">
+                                {getCommentAuthorLabel(comment)}
+                              </Text>
+                              <Text block size={100} className="prompt-comment-meta">
+                                {formatDateTime(comment.createdAt)}
+                              </Text>
+                              <Text block size={200} className="prompt-comment-text">
+                                {comment.text}
+                              </Text>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
 
-                    {nextCommentsCursor && (
-                      <Button appearance="secondary" onClick={onLoadMoreComments} disabled={commentsLoadingMore}>
-                        {commentsLoadingMore ? "Loading..." : "Load more"}
-                      </Button>
-                    )}
+                      {nextCommentsCursor && (
+                        <Button appearance="secondary" onClick={onLoadMoreComments} disabled={commentsLoadingMore}>
+                          {commentsLoadingMore ? "Loading..." : "Load more"}
+                        </Button>
+                      )}
+                    </div>
 
                     <div className="prompt-comment-editor">
                       <Textarea

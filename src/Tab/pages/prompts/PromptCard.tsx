@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Badge, Button, Card, Text, makeStyles, tokens } from "@fluentui/react-components";
 import { PromptRecord } from "../../models/prompt";
+import { getAppCatalogEntry } from "../../data/appCatalog";
 import { getAppIcon } from "../../ui/appIcons";
 
 const useStyles = makeStyles({
@@ -54,6 +55,7 @@ type Props = {
 export default function PromptCard(props: Props) {
   const styles = useStyles();
   const { prompt } = props;
+  const appEntry = getAppCatalogEntry(prompt.app);
   const voters = Array.isArray(prompt.votersUpn)
     ? prompt.votersUpn
     : Array.isArray(prompt.votedByUpns)
@@ -74,7 +76,7 @@ export default function PromptCard(props: Props) {
             <h3 className={styles.title}>{prompt.title}</h3>
           </div>
           <Text size={200} className={styles.meta}>
-            {prompt.app} • {prompt.team} • by {prompt.author}
+            {appEntry.label} • {prompt.team} • by {prompt.author}
           </Text>
         </div>
         <Text size={200} className={styles.meta}>

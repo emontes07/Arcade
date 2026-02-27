@@ -9,7 +9,8 @@ export type AttachmentRecord = {
   url: string;
   uploadedByUpn: string;
   uploadedByName: string;
-  createdAt: string;
+  uploadedAt: string;
+  createdAt?: string;
 };
 
 export type PromptComment = {

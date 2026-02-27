@@ -2,6 +2,7 @@ import * as React from "react";
 import { Body1, MessageBar, MessageBarBody, Title1 } from "@fluentui/react-components";
 import * as microsoftTeams from "@microsoft/teams-js";
 import { PromptPreferences, PromptRecord, PromptSort } from "../models/prompt";
+import { APP_CATALOG, normalizeAppKey } from "../data/appCatalog";
 import { PROMPTS_SEED } from "../data/promptsSeed";
 import {
   addPrompt,
@@ -18,15 +19,17 @@ import PromptSubmitDialog from "./prompts/PromptSubmitDialog";
 import PromptEmptyState from "./prompts/PromptEmptyState";
 
 const PREFERENCES_KEY = "adoptionArcade.prompts.filters.v1";
+const ALL_APP_FILTER = "all";
 
 type SubmitForm = {
   title: string;
   promptText: string;
+  attachments: File[];
 };
 
 const DEFAULT_PREFS: PromptPreferences = {
   query: "",
-  appFilter: "All",
+  appFilter: ALL_APP_FILTER,
   teamFilter: "All",
   sortBy: "popular",
 };
@@ -34,6 +37,7 @@ const DEFAULT_PREFS: PromptPreferences = {
 const EMPTY_SUBMIT_FORM: SubmitForm = {
   title: "",
   promptText: "",
+  attachments: [],
 };
 
 function normalize(value: string): string {
@@ -47,9 +51,15 @@ function loadPreferences(): PromptPreferences {
     const parsed = JSON.parse(raw) as Partial<PromptPreferences>;
     const sortBy: PromptSort =
       parsed.sortBy === "recent" || parsed.sortBy === "top" ? parsed.sortBy : "popular";
+    const rawAppFilter = typeof parsed.appFilter === "string" ? parsed.appFilter : ALL_APP_FILTER;
+    const appFilter =
+      rawAppFilter === "All" || rawAppFilter === ALL_APP_FILTER
+        ? ALL_APP_FILTER
+        : normalizeAppKey(rawAppFilter);
+
     return {
       query: typeof parsed.query === "string" ? parsed.query : "",
-      appFilter: typeof parsed.appFilter === "string" ? parsed.appFilter : "All",
+      appFilter,
       teamFilter: typeof parsed.teamFilter === "string" ? parsed.teamFilter : "All",
       sortBy,
     };
@@ -106,7 +116,17 @@ export default function PromptsPage() {
   }, [statusMessage]);
 
   const apps = React.useMemo(
-    () => ["All", ...Array.from(new Set(prompts.map((prompt) => prompt.app))).sort()],
+    () => {
+      const keys = Array.from(new Set(prompts.map((prompt) => normalizeAppKey(prompt.app))));
+      const sorted = keys.sort((a, b) => APP_CATALOG[a].label.localeCompare(APP_CATALOG[b].label));
+      return [
+        { value: ALL_APP_FILTER, label: "All apps" },
+        ...sorted.map((key) => ({
+          value: key,
+          label: APP_CATALOG[key].label,
+        })),
+      ];
+    },
     [prompts]
   );
   const teams = React.useMemo(
@@ -118,8 +138,8 @@ export default function PromptsPage() {
     const q = normalize(debouncedQuery);
     let items = prompts.slice();
 
-    if (appFilter !== "All") {
-      items = items.filter((item) => item.app === appFilter);
+    if (appFilter !== ALL_APP_FILTER) {
+      items = items.filter((item) => normalizeAppKey(item.app) === appFilter);
     }
 
     if (teamFilter !== "All") {
@@ -148,7 +168,7 @@ export default function PromptsPage() {
 
   function clearFilters() {
     setQuery("");
-    setAppFilter("All");
+    setAppFilter(ALL_APP_FILTER);
     setTeamFilter("All");
     setSortBy("popular");
   }
@@ -247,6 +267,33 @@ export default function PromptsPage() {
       }
 
       const created = payload as PromptRecord;
+      let uploadedAttachmentsCount = 0;
+      let failedAttachmentsCount = 0;
+
+      if (created.id && form.attachments.length > 0) {
+        for (const file of form.attachments) {
+          const formData = new FormData();
+          formData.append("file", file);
+          formData.append("uploadedByUpn", currentUser.upn);
+          formData.append("uploadedByName", currentUser.name);
+
+          try {
+            const uploadResponse = await fetch(`/api/prompts/${encodeURIComponent(created.id)}/attachments`, {
+              method: "POST",
+              body: formData,
+            });
+
+            if (uploadResponse.ok) {
+              uploadedAttachmentsCount += 1;
+            } else {
+              failedAttachmentsCount += 1;
+            }
+          } catch {
+            failedAttachmentsCount += 1;
+          }
+        }
+      }
+
       addPrompt({
         ...created,
         id: created.id || uid(),
@@ -271,8 +318,18 @@ export default function PromptsPage() {
       setSubmitForm(EMPTY_SUBMIT_FORM);
       setShowSubmit(false);
       setSortBy("recent");
-      setStatusMessage("Prompt submitted.");
-      setStatusIntent("success");
+      if (form.attachments.length > 0 && failedAttachmentsCount > 0) {
+        setStatusMessage(
+          `Prompt submitted. Uploaded ${uploadedAttachmentsCount}/${form.attachments.length} attachments.`
+        );
+        setStatusIntent("error");
+      } else if (uploadedAttachmentsCount > 0) {
+        setStatusMessage(`Prompt submitted with ${uploadedAttachmentsCount} attachment${uploadedAttachmentsCount === 1 ? "" : "s"}.`);
+        setStatusIntent("success");
+      } else {
+        setStatusMessage("Prompt submitted.");
+        setStatusIntent("success");
+      }
     } catch {
       setStatusMessage("Could not submit prompt right now. Please try again.");
       setStatusIntent("error");
@@ -298,7 +355,10 @@ export default function PromptsPage() {
         onTeamChange={setTeamFilter}
         onSortChange={setSortBy}
         onClear={clearFilters}
-        onSubmitOpen={() => setShowSubmit(true)}
+        onSubmitOpen={() => {
+          setSubmitForm(EMPTY_SUBMIT_FORM);
+          setShowSubmit(true);
+        }}
       />
 
       <div className="prompt-results-meta" role="status" aria-live="polite">
@@ -333,7 +393,10 @@ export default function PromptsPage() {
       <PromptSubmitDialog
         open={showSubmit}
         values={submitForm}
-        onOpenChange={setShowSubmit}
+        onOpenChange={(open) => {
+          setShowSubmit(open);
+          if (!open) setSubmitForm(EMPTY_SUBMIT_FORM);
+        }}
         onChange={setSubmitForm}
         onSubmit={submitPrompt}
       />

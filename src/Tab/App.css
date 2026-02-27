@@ -192,6 +192,38 @@ body[data-app-theme="dark"] .runner-result { background: rgba(255,255,255,0.02);
   width: min(980px, calc(100vw - 24px));
 }
 
+.prompt-submit-attachments {
+  display: grid;
+  gap: 8px;
+}
+
+.prompt-submit-attachments-input {
+  display: none;
+}
+
+.prompt-submit-attachments-empty {
+  color: #5b5b66;
+}
+
+.prompt-submit-attachments-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.prompt-submit-attachment-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: #f8fafc;
+}
+
 .fui-DialogSurface.prompt-details-dialog {
   width: calc(100vw - 24px);
   max-width: 2160px;
@@ -307,6 +339,14 @@ body[data-app-theme="dark"] .runner-result { background: rgba(255,255,255,0.02);
   gap: 10px;
 }
 
+.prompt-comments-feed {
+  display: grid;
+  gap: 8px;
+  max-height: 300px;
+  overflow: auto;
+  padding-right: 2px;
+}
+
 .prompt-comments-empty {
   min-height: 72px;
   padding: 10px 12px;
@@ -322,8 +362,6 @@ body[data-app-theme="dark"] .runner-result { background: rgba(255,255,255,0.02);
   padding: 0;
   display: grid;
   gap: 8px;
-  max-height: 240px;
-  overflow: auto;
 }
 
 .prompt-comment-item {
@@ -380,13 +418,33 @@ body[data-app-theme="dark"] .runner-result { background: rgba(255,255,255,0.02);
 
 .prompt-attachment-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
   padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid rgba(0, 0, 0, 0.08);
   background: #f8fafc;
+}
+
+.prompt-attachment-main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.prompt-attachment-thumb-link {
+  display: inline-flex;
+  width: fit-content;
+  text-decoration: none;
+}
+
+.prompt-attachment-thumb {
+  width: 120px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
 }
 
 .prompt-attachment-link {
@@ -487,6 +545,15 @@ body[data-app-theme="dark"] .prompt-empty-state {
   border-color: rgba(255, 255, 255, 0.18);
 }
 
+body[data-app-theme="dark"] .prompt-submit-attachments-empty {
+  color: #b9c2cc;
+}
+
+body[data-app-theme="dark"] .prompt-submit-attachment-item {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
 body[data-app-theme="dark"] .prompt-example-item {
   background: rgba(255, 255, 255, 0.05);
 }
@@ -533,6 +600,10 @@ body[data-app-theme="dark"] .prompt-attachments-empty {
 body[data-app-theme="dark"] .prompt-attachment-item {
   background: rgba(255, 255, 255, 0.03);
   border-color: rgba(255, 255, 255, 0.15);
+}
+
+body[data-app-theme="dark"] .prompt-attachment-thumb {
+  border-color: rgba(255, 255, 255, 0.2);
 }
 
 body[data-app-theme="dark"] .prompt-comment-item {
