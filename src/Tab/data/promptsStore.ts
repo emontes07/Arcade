@@ -2,6 +2,28 @@ import { PromptRecord } from "../models/prompt";
 
 export const PROMPTS_DATA_KEY = "adoptionArcade.prompts.data.v1";
 
+type StorageLike = {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+};
+
+const memoryPrompts: PromptRecord[] = [];
+const promptVotes = new Map<string, Set<string>>();
+
+function getStorage(): StorageLike | undefined {
+  const maybeStorage = (globalThis as { localStorage?: StorageLike }).localStorage;
+  return maybeStorage;
+}
+
+function withDefaults(prompt: PromptRecord): PromptRecord {
+  const voteCount = typeof prompt.voteCount === "number" ? prompt.voteCount : Math.max(0, prompt.usage ?? 0);
+  return {
+    ...prompt,
+    tags: Array.isArray(prompt.tags) ? prompt.tags : [],
+    voteCount,
+  };
+}
+
 function isPromptRecord(item: unknown): item is PromptRecord {
   if (!item || typeof item !== "object") return false;
   const prompt = item as Partial<PromptRecord>;
@@ -20,19 +42,33 @@ function isPromptRecord(item: unknown): item is PromptRecord {
 }
 
 function readAll(): PromptRecord[] {
+  const storage = getStorage();
+
+  if (!storage) {
+    return memoryPrompts.map(withDefaults);
+  }
+
   try {
-    const raw = localStorage.getItem(PROMPTS_DATA_KEY);
+    const raw = storage.getItem(PROMPTS_DATA_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isPromptRecord);
+    return parsed.filter(isPromptRecord).map(withDefaults);
   } catch {
     return [];
   }
 }
 
 function writeAll(items: PromptRecord[]) {
-  localStorage.setItem(PROMPTS_DATA_KEY, JSON.stringify(items));
+  const normalized = items.map(withDefaults);
+  const storage = getStorage();
+
+  if (!storage) {
+    memoryPrompts.splice(0, memoryPrompts.length, ...normalized);
+    return;
+  }
+
+  storage.setItem(PROMPTS_DATA_KEY, JSON.stringify(normalized));
 }
 
 function sortByRecency(items: PromptRecord[]): PromptRecord[] {
@@ -53,14 +89,26 @@ export function subscribePrompts(listener: Listener) {
   return () => listeners.delete(listener);
 }
 
-export function getAllPrompts(): PromptRecord[] {
+export function listPrompts(): PromptRecord[] {
   return sortByRecency(readAll());
 }
 
-export function addPrompt(prompt: PromptRecord): void {
-  const next = [prompt, ...readAll()];
+export function getAllPrompts(): PromptRecord[] {
+  return listPrompts();
+}
+
+export function addPrompt(prompt: PromptRecord): PromptRecord {
+  const now = new Date().toISOString();
+  const created: PromptRecord = withDefaults({
+    ...prompt,
+    updatedAt: prompt.updatedAt || now,
+    voteCount: typeof prompt.voteCount === "number" ? prompt.voteCount : 0,
+  });
+
+  const next = [created, ...readAll()];
   writeAll(sortByRecency(next));
   notify();
+  return created;
 }
 
 export function updatePromptUsage(id: string, delta = 1): void {
@@ -75,6 +123,44 @@ export function updatePromptUsage(id: string, delta = 1): void {
   });
   writeAll(updated);
   notify();
+}
+
+export function votePrompt(promptId: string, voterUpn: string): PromptRecord | null {
+  const voterKey = voterUpn.trim().toLowerCase();
+  if (!voterKey) return null;
+
+  const votedByPrompt = promptVotes.get(promptId) ?? new Set<string>();
+  const alreadyVoted = votedByPrompt.has(voterKey);
+  const now = new Date().toISOString();
+
+  let votedPrompt: PromptRecord | null = null;
+  const updated = readAll().map((prompt) => {
+    if (prompt.id !== promptId) return prompt;
+
+    if (!alreadyVoted) {
+      votedByPrompt.add(voterKey);
+      promptVotes.set(promptId, votedByPrompt);
+    }
+
+    const nextVoteCount = alreadyVoted
+      ? prompt.voteCount ?? Math.max(0, prompt.usage)
+      : (prompt.voteCount ?? Math.max(0, prompt.usage)) + 1;
+
+    votedPrompt = {
+      ...prompt,
+      voteCount: nextVoteCount,
+      usage: nextVoteCount,
+      updatedAt: now,
+    };
+
+    return votedPrompt;
+  });
+
+  if (!votedPrompt) return null;
+
+  writeAll(updated);
+  notify();
+  return votedPrompt;
 }
 
 export function seedPromptsIfEmpty(seed: PromptRecord[]) {

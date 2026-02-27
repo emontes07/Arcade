@@ -11,6 +11,11 @@ module.exports = {
   clean: true,
   outDir: "dist",
   format: ["cjs", "esm"],
-  entry: ["src/index.ts"],
+  entry: [
+    "src/index.ts",
+    "src/server/routes/prompts.ts",
+    "src/Tab/data/promptsStore.ts",
+    "src/Tab/models/prompt.ts",
+  ],
   tsconfig: "tsconfig.node.json",
 };

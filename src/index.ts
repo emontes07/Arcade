@@ -5,6 +5,7 @@ import path from "path";
 import { App, HttpPlugin, IPlugin } from "@microsoft/teams.apps";
 import { ConsoleLogger } from "@microsoft/teams.common/logging";
 import { DevtoolsPlugin } from "@microsoft/teams.dev";
+import { registerPromptsRoutes } from "./server/routes/prompts";
 
 // Use require to avoid needing @types/express for d.ts builds
 const express: any = require("express");
@@ -44,6 +45,7 @@ const clientDir = path.join(process.cwd(), "dist", "client");
 const indexHtml = path.join(clientDir, "index.html");
 
 const ex = (app.http as any).express;
+registerPromptsRoutes(ex);
 
 // Health check
 ex.get("/health", (_req: any, res: any) => {

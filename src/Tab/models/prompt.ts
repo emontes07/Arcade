@@ -3,6 +3,8 @@ export type PromptSort = "popular" | "recent";
 export type PromptRecord = {
   id: string;
   title: string;
+
+  // Existing tab fields
   app: string;
   team: string;
   text: string;
@@ -10,8 +12,16 @@ export type PromptRecord = {
   usage: number;
   tags: string[];
   examples?: string[];
-  createdAt: string;
   updatedAt: string;
+
+  // API-compatible fields
+  promptText?: string;
+  description?: string;
+  createdByUpn?: string;
+  createdByName?: string;
+  voteCount?: number;
+
+  createdAt: string;
 };
 
 export type PromptPreferences = {
