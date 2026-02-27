@@ -309,6 +309,8 @@ body[data-app-theme="dark"] .runner-result { background: rgba(255,255,255,0.02);
 
 .prompt-details-copy {
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   line-height: 1.55;
   padding: 14px 16px;
   border-radius: 10px;

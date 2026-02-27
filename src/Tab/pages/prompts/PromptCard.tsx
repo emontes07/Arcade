@@ -44,6 +44,7 @@ const useStyles = makeStyles({
   },
   titleBlock: {
     minWidth: 0,
+    flex: "1 1 auto",
   },
   title: {
     margin: 0,
@@ -58,6 +59,17 @@ const useStyles = makeStyles({
   },
   meta: {
     color: tokens.colorNeutralForeground3,
+  },
+  stats: {
+    color: tokens.colorNeutralForeground3,
+    flex: "0 0 auto",
+    whiteSpace: "nowrap",
+  },
+  promptText: {
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+    wordBreak: "break-word",
+    minWidth: 0,
   },
   tags: {
     display: "flex",
@@ -131,12 +143,12 @@ export default function PromptCard(props: Props) {
             </Text>
           </div>
         </div>
-        <Text size={200} className={styles.meta}>
+        <Text size={200} className={styles.stats}>
           Usage: {prompt.usage} • Votes: {prompt.votes}
         </Text>
       </div>
 
-      <Text>{prompt.text}</Text>
+      <Text className={styles.promptText}>{prompt.text}</Text>
 
       <div className={styles.tags}>
         {prompt.tags.map((tag) => (
