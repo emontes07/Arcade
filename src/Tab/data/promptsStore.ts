@@ -1,4 +1,4 @@
-import { PromptRecord } from "../models/prompt";
+import { AttachmentRecord, PromptRecord } from "../models/prompt";
 
 export const PROMPTS_DATA_KEY = "adoptionArcade.prompts.data.v1";
 
@@ -24,10 +24,29 @@ function withDefaults(prompt: PromptRecord): PromptRecord {
   return {
     ...prompt,
     tags: Array.isArray(prompt.tags) ? prompt.tags : [],
+    attachments: Array.isArray(prompt.attachments)
+      ? prompt.attachments.filter(isAttachmentRecord)
+      : [],
     votes,
     votedByUpns: Array.isArray(prompt.votedByUpns) ? prompt.votedByUpns : [],
     voteCount: votes,
   };
+}
+
+function isAttachmentRecord(item: unknown): item is AttachmentRecord {
+  if (!item || typeof item !== "object") return false;
+  const attachment = item as Partial<AttachmentRecord>;
+  return (
+    typeof attachment.id === "string" &&
+    typeof attachment.promptId === "string" &&
+    typeof attachment.fileName === "string" &&
+    typeof attachment.contentType === "string" &&
+    typeof attachment.size === "number" &&
+    typeof attachment.url === "string" &&
+    typeof attachment.uploadedByUpn === "string" &&
+    typeof attachment.uploadedByName === "string" &&
+    typeof attachment.createdAt === "string"
+  );
 }
 
 function isPromptRecord(item: unknown): item is PromptRecord {

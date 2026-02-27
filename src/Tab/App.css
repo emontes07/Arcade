@@ -305,6 +305,10 @@ body[data-app-theme="dark"] .runner-result { background: rgba(255,255,255,0.02);
   gap: 10px;
 }
 
+.prompt-attachments-input {
+  display: none;
+}
+
 .prompt-attachments-empty {
   min-height: 72px;
   padding: 10px 12px;
@@ -312,6 +316,40 @@ body[data-app-theme="dark"] .runner-result { background: rgba(255,255,255,0.02);
   border: 1px dashed rgba(0, 0, 0, 0.18);
   background: #f9fbfd;
   color: #5b5b66;
+}
+
+.prompt-attachments-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.prompt-attachment-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: #f8fafc;
+}
+
+.prompt-attachment-link {
+  color: #0f6cbd;
+  text-decoration: none;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.prompt-attachment-link:hover {
+  text-decoration: underline;
+}
+
+.prompt-attachments-error {
+  color: #a4262c;
 }
 
 .prompt-app-icon {
@@ -427,4 +465,17 @@ body[data-app-theme="dark"] .prompt-attachments-empty {
   background: rgba(255, 255, 255, 0.03);
   border-color: rgba(255, 255, 255, 0.2);
   color: #b9c2cc;
+}
+
+body[data-app-theme="dark"] .prompt-attachment-item {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+body[data-app-theme="dark"] .prompt-attachment-link {
+  color: #7cc4ff;
+}
+
+body[data-app-theme="dark"] .prompt-attachments-error {
+  color: #ff8f8f;
 }

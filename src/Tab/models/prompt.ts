@@ -1,5 +1,17 @@
 export type PromptSort = "popular" | "recent" | "top";
 
+export type AttachmentRecord = {
+  id: string;
+  promptId: string;
+  fileName: string;
+  contentType: string;
+  size: number;
+  url: string;
+  uploadedByUpn: string;
+  uploadedByName: string;
+  createdAt: string;
+};
+
 export type PromptRecord = {
   id: string;
   title: string;
@@ -14,6 +26,7 @@ export type PromptRecord = {
   votedByUpns: string[];
   tags: string[];
   examples?: string[];
+  attachments?: AttachmentRecord[];
   updatedAt: string;
 
   // API-compatible fields

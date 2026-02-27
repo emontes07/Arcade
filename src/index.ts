@@ -43,6 +43,8 @@ const app = new App({
 // ---------- TAB STATIC HOSTING (serves dist/client) ----------
 const clientDir = path.join(process.cwd(), "dist", "client");
 const indexHtml = path.join(clientDir, "index.html");
+const uploadsDir = path.join(process.cwd(), "dist", "uploads");
+fs.mkdirSync(uploadsDir, { recursive: true });
 
 const ex = (app.http as any).express;
 registerPromptsRoutes(ex);
@@ -58,6 +60,7 @@ ex.get("/health", (_req: any, res: any) => {
 
 // Serve built assets (Vite build outputs dist/client/assets/* when base="/")
 ex.use("/assets", express.static(path.join(clientDir, "assets")));
+ex.use("/uploads", express.static(uploadsDir));
 
 // Redirect root to tab home
 ex.get("/", (_req: any, res: any) => res.redirect(302, "/tabs/home/"));

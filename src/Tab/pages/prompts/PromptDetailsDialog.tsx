@@ -10,7 +10,8 @@ import {
   DialogTrigger,
   Text,
 } from "@fluentui/react-components";
-import { PromptRecord } from "../../models/prompt";
+import { AttachmentRecord, PromptRecord } from "../../models/prompt";
+import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { getAppIcon } from "../../ui/appIcons";
 
 type Props = {
@@ -31,10 +32,100 @@ function formatDate(value: string): string {
   }).format(parsed);
 }
 
-export default function PromptDetailsDialog(props: Props) {
-  if (!props.prompt) return null;
+function formatBytes(size: number): string {
+  if (!Number.isFinite(size) || size < 0) return "0 B";
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
 
-  const { prompt } = props;
+async function fetchAttachments(promptId: string): Promise<AttachmentRecord[]> {
+  const response = await fetch(`/api/prompts/${encodeURIComponent(promptId)}/attachments`);
+  const payload = (await response.json().catch(() => null)) as AttachmentRecord[] | { error?: string } | null;
+  if (!response.ok) {
+    const errorMessage =
+      payload && typeof payload === "object" && !Array.isArray(payload) && typeof payload.error === "string"
+        ? payload.error
+        : "Could not load attachments.";
+    throw new Error(errorMessage);
+  }
+
+  return Array.isArray(payload) ? payload : [];
+}
+
+export default function PromptDetailsDialog(props: Props) {
+  const currentUser = useCurrentUser();
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const [attachments, setAttachments] = React.useState<AttachmentRecord[]>([]);
+  const [attachmentsLoading, setAttachmentsLoading] = React.useState(false);
+  const [attachmentsError, setAttachmentsError] = React.useState<string | null>(null);
+  const [isUploadingAttachment, setIsUploadingAttachment] = React.useState(false);
+
+  const prompt = props.prompt;
+  React.useEffect(() => {
+    if (!props.open || !prompt) return;
+    let isActive = true;
+
+    setAttachmentsLoading(true);
+    setAttachmentsError(null);
+
+    fetchAttachments(prompt.id)
+      .then((items) => {
+        if (!isActive) return;
+        setAttachments(items);
+      })
+      .catch((error: unknown) => {
+        if (!isActive) return;
+        setAttachments([]);
+        setAttachmentsError(error instanceof Error ? error.message : "Could not load attachments.");
+      })
+      .finally(() => {
+        if (isActive) setAttachmentsLoading(false);
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, [props.open, prompt?.id]);
+
+  async function onAttachmentChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !prompt) return;
+
+    setIsUploadingAttachment(true);
+    setAttachmentsError(null);
+
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("uploadedByUpn", currentUser.upn);
+      formData.append("uploadedByName", currentUser.name);
+
+      const response = await fetch(`/api/prompts/${encodeURIComponent(prompt.id)}/attachments`, {
+        method: "POST",
+        body: formData,
+      });
+      const payload = (await response.json().catch(() => null)) as { error?: string } | AttachmentRecord | null;
+      if (!response.ok) {
+        const errorMessage =
+          payload && typeof payload === "object" && !Array.isArray(payload) && typeof payload.error === "string"
+            ? payload.error
+            : "Could not upload attachment.";
+        throw new Error(errorMessage);
+      }
+
+      const refreshed = await fetchAttachments(prompt.id);
+      setAttachments(refreshed);
+    } catch (error: unknown) {
+      setAttachmentsError(error instanceof Error ? error.message : "Could not upload attachment.");
+    } finally {
+      setIsUploadingAttachment(false);
+    }
+  }
+
+  if (!prompt) return null;
+
   const updatedLabel = formatDate(prompt.updatedAt || prompt.createdAt);
 
   return (
@@ -124,12 +215,54 @@ export default function PromptDetailsDialog(props: Props) {
                     Attachments
                   </Text>
                   <div className="prompt-attachments-panel">
-                    <Button appearance="secondary" onClick={() => undefined}>
-                      Add attachment
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      className="prompt-attachments-input"
+                      onChange={onAttachmentChange}
+                    />
+                    <Button
+                      appearance="secondary"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={isUploadingAttachment}
+                    >
+                      {isUploadingAttachment ? "Uploading..." : "Add attachment"}
                     </Button>
-                    <div className="prompt-attachments-empty">
-                      <Text size={200}>No attachments yet.</Text>
-                    </div>
+                    {attachmentsLoading ? (
+                      <Text size={200}>Loading attachments...</Text>
+                    ) : attachments.length === 0 ? (
+                      <div className="prompt-attachments-empty">
+                        <Text size={200}>No attachments yet.</Text>
+                      </div>
+                    ) : (
+                      <ul className="prompt-attachments-list">
+                        {attachments.map((attachment) => (
+                          <li key={attachment.id} className="prompt-attachment-item">
+                            <div>
+                              <Text block size={200} weight="semibold">
+                                {attachment.fileName}
+                              </Text>
+                              <Text block size={100}>
+                                {formatBytes(attachment.size)} • {formatDate(attachment.createdAt)}
+                              </Text>
+                            </div>
+                            <a
+                              className="prompt-attachment-link"
+                              href={attachment.url}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              Download
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {attachmentsError && (
+                      <Text size={200} className="prompt-attachments-error">
+                        {attachmentsError}
+                      </Text>
+                    )}
                   </div>
                 </section>
 

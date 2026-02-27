@@ -252,6 +252,7 @@ export default function PromptsPage() {
         votes: typeof created.votes === "number" ? created.votes : 0,
         votedByUpns: Array.isArray(created.votedByUpns) ? created.votedByUpns : [],
         tags: Array.isArray(created.tags) ? created.tags : [],
+        attachments: Array.isArray(created.attachments) ? created.attachments : [],
         createdAt: created.createdAt || new Date().toISOString(),
         updatedAt: created.updatedAt || new Date().toISOString(),
       });

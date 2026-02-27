@@ -15,6 +15,7 @@ module.exports = {
     "src/index.ts",
     "src/server/routes/prompts.ts",
     "src/Tab/data/promptsStore.ts",
+    "src/Tab/data/promptsSeed.ts",
     "src/Tab/models/prompt.ts",
   ],
   tsconfig: "tsconfig.node.json",
