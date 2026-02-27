@@ -130,6 +130,11 @@ export default function PromptCard(props: Props) {
             alt={`${prompt.title} cover`}
             className={styles.coverThumb}
             loading="lazy"
+            onError={(event) => {
+              if (event.currentTarget.dataset.fallbackApplied) return;
+              event.currentTarget.dataset.fallbackApplied = "true";
+              event.currentTarget.src = "/prompt-default.png";
+            }}
           />
           <div className={styles.titleBlock}>
             <div className={styles.titleRow}>

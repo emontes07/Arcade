@@ -1,5 +1,10 @@
 import * as React from "react";
-import { Body1, MessageBar, MessageBarBody, Title1 } from "@fluentui/react-components";
+import {
+  Body1,
+  MessageBar,
+  MessageBarBody,
+  Title1,
+} from "@fluentui/react-components";
 import * as microsoftTeams from "@microsoft/teams-js";
 import { PromptPreferences, PromptRecord, PromptSort } from "../models/prompt";
 import { APP_CATALOG, normalizeAppKey } from "../data/appCatalog";
@@ -95,6 +100,18 @@ function uid() {
 type ApiErrorPayload = {
   error?: string;
 };
+
+function isUserCanceledShare(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+
+  const maybeError = error as { errorCode?: number; message?: string };
+  if (maybeError.errorCode === microsoftTeams.ErrorCode.USER_ABORT) {
+    return true;
+  }
+
+  const message = (maybeError.message || "").toLowerCase();
+  return message.includes("abort") || message.includes("cancel");
+}
 
 export default function PromptsPage() {
   const preferences = React.useMemo(loadPreferences, []);
@@ -226,8 +243,11 @@ export default function PromptsPage() {
         setStatusIntent("success");
         return;
       }
-    } catch {
-      // Fall through to clipboard fallback.
+    } catch (error: unknown) {
+      if (isUserCanceledShare(error)) {
+        return;
+      }
+      // Fall through to clipboard fallback when share is truly unavailable.
     }
 
     const copied = await copyToClipboard(shareText);

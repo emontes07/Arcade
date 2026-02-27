@@ -61,6 +61,8 @@ ex.get("/health", (_req: any, res: any) => {
 // Serve built assets (Vite build outputs dist/client/assets/* when base="/")
 ex.use("/assets", express.static(path.join(clientDir, "assets")));
 ex.use("/uploads", express.static(uploadsDir));
+// Serve Vite public assets copied to dist/client (e.g. /prompt-default.png)
+ex.use(express.static(clientDir, { index: false }));
 
 // Redirect root to tab home
 ex.get("/", (_req: any, res: any) => res.redirect(302, "/tabs/home/"));

@@ -5,6 +5,7 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [react()],
   base: "/",
+  publicDir: "src/client/public",
   esbuild: {
     tsconfigRaw: fs.readFileSync("./tsconfig.app.json"),
   },
