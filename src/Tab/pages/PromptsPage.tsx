@@ -27,6 +27,7 @@ type SubmitForm = {
   team: string;
   title: string;
   promptText: string;
+  coverImageUrl: string;
   attachments: File[];
 };
 
@@ -42,6 +43,7 @@ const EMPTY_SUBMIT_FORM: SubmitForm = {
   team: "",
   title: "",
   promptText: "",
+  coverImageUrl: "",
   attachments: [],
 };
 
@@ -274,17 +276,34 @@ export default function PromptsPage() {
           createdByName: currentUser.name,
           app: form.app.trim(),
           team: form.team.trim(),
+          ...(form.coverImageUrl ? { coverImageUrl: form.coverImageUrl } : {}),
         }),
       });
 
-      const payload = (await response.json()) as ApiErrorPayload | PromptRecord;
+      const payload = (await response.json().catch(() => null)) as
+        | ApiErrorPayload
+        | PromptRecord
+        | null;
 
       if (!response.ok) {
-        if ((payload as ApiErrorPayload).error === "Validation failed") {
+        const responseError =
+          payload && typeof payload === "object" && !Array.isArray(payload) && typeof payload.error === "string"
+            ? payload.error
+            : "";
+
+        if (response.status === 413) {
+          setStatusMessage("The selected cover image is too large. Please choose a smaller image.");
+        } else if (responseError === "Validation failed") {
           setStatusMessage("Please choose app/department and add title/prompt text, then try again.");
         } else {
           setStatusMessage("Could not submit prompt right now. Please try again.");
         }
+        setStatusIntent("error");
+        return;
+      }
+
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        setStatusMessage("Could not submit prompt right now. Please try again.");
         setStatusIntent("error");
         return;
       }
@@ -330,6 +349,7 @@ export default function PromptsPage() {
         createdByName,
         app: created.app || form.app.trim(),
         team: created.team || form.team.trim(),
+        coverImageUrl: created.coverImageUrl || form.coverImageUrl || undefined,
         usage: typeof created.usage === "number" ? created.usage : 0,
         votes: typeof created.votes === "number" ? created.votes : 0,
         votersUpn: Array.isArray(created.votersUpn)
@@ -358,8 +378,13 @@ export default function PromptsPage() {
         setStatusMessage("Prompt submitted.");
         setStatusIntent("success");
       }
-    } catch {
-      setStatusMessage("Could not submit prompt right now. Please try again.");
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message.toLowerCase() : "";
+      if (message.includes("quota") || message.includes("storage")) {
+        setStatusMessage("Cover image is too large for local storage. Please choose a smaller image.");
+      } else {
+        setStatusMessage("Could not submit prompt right now. Please try again.");
+      }
       setStatusIntent("error");
     }
   }

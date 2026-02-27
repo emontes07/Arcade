@@ -11,6 +11,7 @@ const MAX_ATTACHMENT_SIZE_BYTES = 25 * 1024 * 1024;
 const DEFAULT_COMMENTS_LIMIT = 20;
 const MAX_COMMENTS_LIMIT = 100;
 const ALLOWED_ATTACHMENT_TYPES = new Set(["application/pdf"]);
+const PROMPTS_JSON_LIMIT = "150mb";
 const uploadsDir = path.join(process.cwd(), "dist", "uploads");
 const attachmentsIndexPath = path.join(uploadsDir, "attachments.json");
 const commentsIndexPath = path.join(uploadsDir, "comments.json");
@@ -189,6 +190,7 @@ type CreatePromptBody = {
   text?: unknown;
   app?: unknown;
   team?: unknown;
+  coverImageUrl?: unknown;
   description?: unknown;
   tags?: unknown;
   createdByUpn?: unknown;
@@ -225,7 +227,7 @@ function makeId() {
 export function registerPromptsRoutes(ex: any) {
   const router = express.Router();
 
-  router.use(express.json());
+  router.use(express.json({ limit: PROMPTS_JSON_LIMIT }));
   seedPromptsIfEmpty(PROMPTS_SEED);
 
   router.get("/", (_req, res) => {
@@ -242,6 +244,7 @@ export function registerPromptsRoutes(ex: any) {
     const author = createdByName.trim() || createdByUpn.trim();
     const app = toNonEmptyString(body.app);
     const team = toNonEmptyString(body.team);
+    const coverImageUrl = toNonEmptyString(body.coverImageUrl) || undefined;
 
     if (!title || !promptText || !createdByUpn || !createdByName || !app || !team) {
       return res.status(400).json({
@@ -258,6 +261,7 @@ export function registerPromptsRoutes(ex: any) {
       team,
       text: promptText,
       promptText,
+      coverImageUrl,
       description: toNonEmptyString(body.description) || undefined,
       author,
       createdByUpn,

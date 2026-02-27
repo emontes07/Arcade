@@ -16,11 +16,21 @@ import {
 } from "@fluentui/react-components";
 import { APP_OPTIONS, DEPARTMENT_OPTIONS } from "../../../data/taxonomy";
 
+const COVER_IMAGE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+]);
+const MAX_COVER_DATA_URL_BYTES = 90 * 1024;
+const MAX_COVER_DIMENSION_PX = 1280;
+
 type SubmitValues = {
   app: string;
   team: string;
   title: string;
   promptText: string;
+  coverImageUrl: string;
   attachments: File[];
 };
 
@@ -34,7 +44,9 @@ type Props = {
 
 export default function PromptSubmitDialog(props: Props) {
   const { values } = props;
+  const coverInputRef = React.useRef<HTMLInputElement>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const [coverImageError, setCoverImageError] = React.useState<string | null>(null);
 
   const hasErrors =
     !values.app.trim() ||
@@ -44,6 +56,112 @@ export default function PromptSubmitDialog(props: Props) {
 
   function setField<K extends keyof SubmitValues>(key: K, value: SubmitValues[K]) {
     props.onChange({ ...values, [key]: value });
+  }
+
+  function estimateDataUrlBytes(dataUrl: string): number {
+    const commaIndex = dataUrl.indexOf(",");
+    if (commaIndex < 0) return dataUrl.length;
+    const base64 = dataUrl.slice(commaIndex + 1);
+    const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+    return Math.floor((base64.length * 3) / 4) - padding;
+  }
+
+  function loadImageFromFile(file: File): Promise<HTMLImageElement> {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      const objectUrl = URL.createObjectURL(file);
+      image.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error("Could not read image."));
+      };
+      image.onload = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve(image);
+      };
+      image.src = objectUrl;
+    });
+  }
+
+  async function compressCoverImageToDataUrl(file: File): Promise<string> {
+    const image = await loadImageFromFile(file);
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not load image preview.");
+
+    const sourceWidth = image.naturalWidth || image.width;
+    const sourceHeight = image.naturalHeight || image.height;
+    const maxSourceSide = Math.max(sourceWidth, sourceHeight);
+    const initialScale = maxSourceSide > MAX_COVER_DIMENSION_PX ? MAX_COVER_DIMENSION_PX / maxSourceSide : 1;
+
+    let targetWidth = Math.max(1, Math.round(sourceWidth * initialScale));
+    let targetHeight = Math.max(1, Math.round(sourceHeight * initialScale));
+
+    const qualities = [0.85, 0.75, 0.65, 0.55, 0.45, 0.35];
+
+    for (let pass = 0; pass < 4; pass += 1) {
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
+      context.clearRect(0, 0, targetWidth, targetHeight);
+      context.drawImage(image, 0, 0, targetWidth, targetHeight);
+
+      for (const quality of qualities) {
+        const candidate = canvas.toDataURL("image/webp", quality);
+        if (estimateDataUrlBytes(candidate) <= MAX_COVER_DATA_URL_BYTES) {
+          return candidate;
+        }
+      }
+
+      targetWidth = Math.max(1, Math.round(targetWidth * 0.8));
+      targetHeight = Math.max(1, Math.round(targetHeight * 0.8));
+    }
+
+    return canvas.toDataURL("image/webp", 0.3);
+  }
+
+  function readFileAsDataUrl(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Could not read image."));
+      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function onSelectCoverImage(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    if (!COVER_IMAGE_TYPES.has((file.type || "").toLowerCase())) {
+      setCoverImageError("Please choose a PNG, JPG, WEBP, or GIF image.");
+      return;
+    }
+
+    try {
+      const originalDataUrl = await readFileAsDataUrl(file);
+      const dataUrl =
+        estimateDataUrlBytes(originalDataUrl) > MAX_COVER_DATA_URL_BYTES
+          ? await compressCoverImageToDataUrl(file)
+          : originalDataUrl;
+
+      if (!dataUrl) {
+        setCoverImageError("Could not load image preview.");
+        return;
+      }
+      if (estimateDataUrlBytes(dataUrl) > MAX_COVER_DATA_URL_BYTES) {
+        setCoverImageError("Image is too large. Please choose a smaller image.");
+        return;
+      }
+      setCoverImageError(null);
+      setField("coverImageUrl", dataUrl);
+    } catch {
+      setCoverImageError("Could not load image preview.");
+    }
+  }
+
+  function removeCoverImage() {
+    setCoverImageError(null);
+    setField("coverImageUrl", "");
   }
 
   function formatBytes(size: number): string {
@@ -101,6 +219,44 @@ export default function PromptSubmitDialog(props: Props) {
                     </Option>
                   ))}
                 </Dropdown>
+              </Field>
+              <Field label="Add an image to represent your prompt">
+                <div className="prompt-submit-cover">
+                  <input
+                    ref={coverInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    className="prompt-submit-cover-input"
+                    onChange={onSelectCoverImage}
+                  />
+                  <div className="prompt-submit-cover-actions">
+                    <Button appearance="secondary" onClick={() => coverInputRef.current?.click()}>
+                      Choose image
+                    </Button>
+                    {values.coverImageUrl && (
+                      <Button appearance="subtle" onClick={removeCoverImage}>
+                        Remove image
+                      </Button>
+                    )}
+                  </div>
+                  <div className="prompt-submit-cover-preview-wrap">
+                    <img
+                      className="prompt-submit-cover-preview"
+                      src={values.coverImageUrl || "/prompt-default.png"}
+                      alt="Prompt cover preview"
+                    />
+                  </div>
+                  {!values.coverImageUrl && (
+                    <Text size={200} className="prompt-submit-cover-caption">
+                      Default image
+                    </Text>
+                  )}
+                  {coverImageError && (
+                    <Text size={200} className="prompt-submit-cover-error">
+                      {coverImageError}
+                    </Text>
+                  )}
+                </div>
               </Field>
               <Field label="Title" required>
                 <Input value={values.title} onChange={(_, data) => setField("title", data.value)} />

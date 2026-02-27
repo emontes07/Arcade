@@ -37,6 +37,7 @@ export type PromptRecord = {
   votedByUpns: string[];
   tags: string[];
   examples?: string[];
+  coverImageUrl?: string;
   attachments?: AttachmentRecord[];
   updatedAt: string;
 
