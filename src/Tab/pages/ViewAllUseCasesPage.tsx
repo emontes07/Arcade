@@ -33,6 +33,11 @@ const useStyles = makeStyles({
     alignItems: "flex-start",
     gap: "12px",
   },
+  headerText: {
+    display: "grid",
+    gap: "4px",
+    minWidth: 0,
+  },
   toolbar: {
     display: "grid",
     gap: "10px",
@@ -109,6 +114,18 @@ export default function ViewAllUseCasesPage(props: { onBack: () => void }) {
 
   React.useEffect(() => subscribeUseCases(() => setItems(getAllUseCases())), []);
 
+  React.useEffect(() => {
+    if (!selected) return;
+    const refreshed = items.find((item) => item.id === selected.id) || null;
+    if (!refreshed) {
+      setSelected(null);
+      return;
+    }
+    if (refreshed !== selected) {
+      setSelected(refreshed);
+    }
+  }, [items, selected]);
+
   const functionOptions = React.useMemo(() => uniqueFunctions(items), [items]);
   const categoryOptions = React.useMemo(() => uniqueCategories(items), [items]);
 
@@ -147,11 +164,11 @@ export default function ViewAllUseCasesPage(props: { onBack: () => void }) {
   return (
     <div className={styles.root}>
       <div className={styles.header}>
-        <div>
-          <Title2 as="h2" style={{ margin: 0 }}>
+        <div className={styles.headerText}>
+          <Title2 style={{ margin: 0 }}>
             View All Use Cases
           </Title2>
-          <Body1 as="p" style={{ margin: "4px 0 0 0" }}>
+          <Body1 style={{ margin: 0 }}>
             Browse use cases, filter quickly, and open details before submitting a duplicate.
           </Body1>
         </div>

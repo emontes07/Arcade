@@ -36,12 +36,33 @@ export function addUseCase(record: UseCaseRecord) {
   notify();
 }
 
+export function updateUseCase(id: string, patch: Partial<UseCaseRecord>): UseCaseRecord | null {
+  const items = readAll();
+  let updated: UseCaseRecord | null = null;
+
+  const next = items.map((item) => {
+    if (item.id !== id) return item;
+    updated = {
+      ...item,
+      ...patch,
+      id: item.id,
+    };
+    return updated;
+  });
+
+  if (!updated) return null;
+  writeAll(next);
+  notify();
+  return updated;
+}
+
 export function getAllUseCases(): UseCaseRecord[] {
   return readAll().slice().sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
 }
 
 export function getMyUseCases(upn: string): UseCaseRecord[] {
-  return getAllUseCases().filter((x) => (x.createdByUpn || "").toLowerCase() === upn.toLowerCase());
+  const key = (upn || "").trim().toLowerCase();
+  return getAllUseCases().filter((x) => (x.createdByUpn || "").trim().toLowerCase() === key);
 }
 
 export function clearAllUseCases() {

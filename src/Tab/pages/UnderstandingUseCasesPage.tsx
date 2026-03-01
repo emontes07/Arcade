@@ -12,6 +12,11 @@ const useStyles = makeStyles({
     alignItems: "flex-start",
     gap: "12px",
   },
+  headerText: {
+    display: "grid",
+    gap: "4px",
+    minWidth: 0,
+  },
   sections: {
     display: "grid",
     gap: "12px",
@@ -35,11 +40,11 @@ export default function UnderstandingUseCasesPage(props: { onBack: () => void })
   return (
     <div className={styles.root}>
       <div className={styles.header}>
-        <div>
-          <Title1 as="h1" style={{ margin: 0 }}>
+        <div className={styles.headerText}>
+          <Title1 style={{ margin: 0 }}>
             Understanding Use Cases
           </Title1>
-          <Body1 as="p" style={{ margin: "4px 0 0 0" }}>
+          <Body1 style={{ margin: 0 }}>
             Guidance for writing useful, reusable Copilot stories your peers can trust.
           </Body1>
         </div>

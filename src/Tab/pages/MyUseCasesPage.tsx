@@ -17,6 +17,11 @@ const useStyles = makeStyles({
     alignItems: "flex-start",
     gap: "12px",
   },
+  headerText: {
+    display: "grid",
+    gap: "4px",
+    minWidth: 0,
+  },
   list: {
     display: "grid",
     gap: "12px",
@@ -43,14 +48,26 @@ export default function MyUseCasesPage(props: { onBack: () => void }) {
     return items.filter((item) => normalizeUpn(item.createdByUpn) === currentUpn);
   }, [items, currentUser.upn]);
 
+  React.useEffect(() => {
+    if (!selected) return;
+    const refreshed = mine.find((item) => item.id === selected.id) || null;
+    if (!refreshed) {
+      setSelected(null);
+      return;
+    }
+    if (refreshed !== selected) {
+      setSelected(refreshed);
+    }
+  }, [mine, selected]);
+
   return (
     <div className={styles.root}>
       <div className={styles.header}>
-        <div>
-          <Title2 as="h2" style={{ margin: 0 }}>
+        <div className={styles.headerText}>
+          <Title2 style={{ margin: 0 }}>
             My Use Cases
           </Title2>
-          <Body1 as="p" style={{ margin: "4px 0 0 0" }}>
+          <Body1 style={{ margin: 0 }}>
             Use cases submitted by your account.
           </Body1>
         </div>

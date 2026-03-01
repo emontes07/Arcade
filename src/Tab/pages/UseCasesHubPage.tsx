@@ -114,11 +114,11 @@ export default function UseCasesHubPage(props: {
 }) {
   return (
     <div className="usecase-hub-root">
-      <div style={{ marginBottom: 12 }}>
-        <Title1 as="h1" style={{ margin: 0 }}>
+      <div style={{ marginBottom: 12, display: "grid", gap: 6 }}>
+        <Title1 style={{ margin: 0 }}>
           Use Cases Hub
         </Title1>
-        <Body1 as="p" style={{ margin: "6px 0 12px 0" }}>
+        <Body1 style={{ margin: 0 }}>
           Capture, share, and explore real-world Copilot use cases across the business.
         </Body1>
       </div>

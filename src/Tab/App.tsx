@@ -69,6 +69,7 @@ const useStyles = makeStyles({
 export default function App(props: { themeMode: ThemeMode; onToggleTheme: () => void }) {
   const styles = useStyles();
   const [page, setPage] = React.useState<PageKey>("home");
+  const [useCasesNavEpoch, setUseCasesNavEpoch] = React.useState(0);
 
   return (
     <div className={styles.root}>
@@ -83,7 +84,13 @@ export default function App(props: { themeMode: ThemeMode; onToggleTheme: () => 
         <div className={styles.section}>
           <TabList
             selectedValue={page}
-            onTabSelect={(_, data) => setPage(data.value as PageKey)}
+            onTabSelect={(_, data) => {
+              const nextPage = data.value as PageKey;
+              setPage(nextPage);
+              if (nextPage === "usecases") {
+                setUseCasesNavEpoch((value) => value + 1);
+              }
+            }}
             vertical
             appearance="transparent"
           >
@@ -102,7 +109,15 @@ export default function App(props: { themeMode: ThemeMode; onToggleTheme: () => 
             <Tab value="prompts" icon={<BookOpenRegular />}>
               Prompt Library
             </Tab>
-            <Tab value="usecases" icon={<ClipboardTaskRegular />}>
+            <Tab
+              value="usecases"
+              icon={<ClipboardTaskRegular />}
+              onClick={() => {
+                if (page === "usecases") {
+                  setUseCasesNavEpoch((value) => value + 1);
+                }
+              }}
+            >
               Submit Use Case
             </Tab>
           </TabList>
@@ -118,7 +133,7 @@ export default function App(props: { themeMode: ThemeMode; onToggleTheme: () => 
           {page === "agents" && <AgentsPage />}
           {page === "submitagent" && <SubmitAgentPage />}
           {page === "prompts" && <PromptsPage />}
-          {page === "usecases" && <UseCasesPage />}
+          {page === "usecases" && <UseCasesPage key={`usecases-${useCasesNavEpoch}`} />}
         </div>
       </main>
 
