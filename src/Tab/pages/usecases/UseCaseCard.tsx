@@ -39,12 +39,31 @@ const useStyles = makeStyles({
 
 type Props = {
   useCase: UseCaseRecord;
-  onDetails: (useCase: UseCaseRecord) => void;
+  onDetails?: (useCase: UseCaseRecord) => void;
+  onEdit?: (useCase: UseCaseRecord) => void;
+  onDelete?: (useCase: UseCaseRecord) => void;
+  onToggleVote?: (useCase: UseCaseRecord) => void;
+  currentUserUpn?: string;
 };
+
+function getSubmittedBy(useCase: UseCaseRecord): string {
+  const createdByName = (useCase.createdByName || "").trim();
+  if (createdByName) return createdByName;
+  const createdByUpn = (useCase.createdByUpn || "").trim();
+  if (createdByUpn) return createdByUpn;
+  return "Unknown";
+}
 
 export default function UseCaseCard(props: Props) {
   const styles = useStyles();
   const { useCase } = props;
+  const submittedBy = getSubmittedBy(useCase);
+  const normalizedCurrentUpn = (props.currentUserUpn || "").trim().toLowerCase();
+  const voters = Array.isArray(useCase.votersUpn)
+    ? useCase.votersUpn.map((value) => (value || "").trim().toLowerCase()).filter(Boolean)
+    : [];
+  const voteCount = typeof useCase.voteCount === "number" ? Math.max(0, useCase.voteCount) : voters.length;
+  const alreadyVoted = normalizedCurrentUpn ? voters.includes(normalizedCurrentUpn) : false;
 
   return (
     <Card className={styles.card}>
@@ -52,13 +71,33 @@ export default function UseCaseCard(props: Props) {
       <Text size={200} className={styles.meta}>
         {useCase.function} • {useCase.category}
       </Text>
+      <Text size={200} className={styles.meta}>
+        Submitted by {submittedBy} • Votes: {Math.max(voteCount, voters.length)}
+      </Text>
       <Text size={300} className={styles.preview}>
         {useCase.challenge}
       </Text>
       <div className={styles.actions}>
-        <Button appearance="secondary" onClick={() => props.onDetails(useCase)}>
-          Details
-        </Button>
+        {props.onEdit && (
+          <Button appearance="primary" onClick={() => props.onEdit?.(useCase)}>
+            Edit
+          </Button>
+        )}
+        {props.onDelete && (
+          <Button appearance="secondary" onClick={() => props.onDelete?.(useCase)}>
+            Delete
+          </Button>
+        )}
+        {props.onToggleVote && (
+          <Button appearance={alreadyVoted ? "secondary" : "primary"} onClick={() => props.onToggleVote?.(useCase)}>
+            {alreadyVoted ? "Upvoted" : "Upvote"}
+          </Button>
+        )}
+        {props.onDetails && (
+          <Button appearance="secondary" onClick={() => props.onDetails?.(useCase)}>
+            Details
+          </Button>
+        )}
       </div>
     </Card>
   );

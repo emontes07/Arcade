@@ -1,6 +1,19 @@
 import * as React from "react";
-import { Body1, Button, makeStyles, Title2 } from "@fluentui/react-components";
-import { getAllUseCases, subscribeUseCases } from "../data/useCasesStore";
+import {
+  Body1,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogSurface,
+  DialogTitle,
+  MessageBar,
+  MessageBarBody,
+  makeStyles,
+  Title2,
+} from "@fluentui/react-components";
+import { deleteUseCase, getAllUseCases, subscribeUseCases } from "../data/useCasesStore";
 import { UseCaseRecord } from "../models/useCase";
 import { useCurrentUser } from "../hooks/useCurrentUser";
 import UseCaseCard from "./usecases/UseCaseCard";
@@ -32,11 +45,14 @@ function normalizeUpn(upn: string): string {
   return (upn || "").trim().toLowerCase();
 }
 
-export default function MyUseCasesPage(props: { onBack: () => void }) {
+export default function MyUseCasesPage(props: { onBack: () => void; onEdit: (useCase: UseCaseRecord) => void }) {
   const styles = useStyles();
   const currentUser = useCurrentUser();
   const [items, setItems] = React.useState<UseCaseRecord[]>(() => getAllUseCases());
   const [selected, setSelected] = React.useState<UseCaseRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<UseCaseRecord | null>(null);
+  const [statusMessage, setStatusMessage] = React.useState<string | null>(null);
+  const [statusIntent, setStatusIntent] = React.useState<"success" | "error">("success");
 
   React.useEffect(() => {
     setItems(getAllUseCases());
@@ -60,6 +76,27 @@ export default function MyUseCasesPage(props: { onBack: () => void }) {
     }
   }, [mine, selected]);
 
+  React.useEffect(() => {
+    if (!statusMessage) return;
+    const timeoutId = window.setTimeout(() => setStatusMessage(null), 2200);
+    return () => window.clearTimeout(timeoutId);
+  }, [statusMessage]);
+
+  function onConfirmDelete() {
+    if (!deleteTarget) return;
+    const deleted = deleteUseCase(deleteTarget.id);
+    if (!deleted) {
+      setStatusMessage("Could not delete this use case.");
+      setStatusIntent("error");
+      setDeleteTarget(null);
+      return;
+    }
+    setStatusMessage("Use case deleted.");
+    setStatusIntent("success");
+    setSelected((current) => (current?.id === deleteTarget.id ? null : current));
+    setDeleteTarget(null);
+  }
+
   return (
     <div className={styles.root}>
       <div className={styles.header}>
@@ -81,7 +118,13 @@ export default function MyUseCasesPage(props: { onBack: () => void }) {
           <Body1>No submissions yet.</Body1>
         ) : (
           mine.map((useCase) => (
-            <UseCaseCard key={useCase.id} useCase={useCase} onDetails={setSelected} />
+            <UseCaseCard
+              key={useCase.id}
+              useCase={useCase}
+              onEdit={props.onEdit}
+              onDelete={setDeleteTarget}
+              onDetails={setSelected}
+            />
           ))
         )}
       </div>
@@ -92,7 +135,35 @@ export default function MyUseCasesPage(props: { onBack: () => void }) {
         onOpenChange={(open) => {
           if (!open) setSelected(null);
         }}
+        onEditRequest={props.onEdit}
       />
+
+      <Dialog open={!!deleteTarget} onOpenChange={(_, data) => !data.open && setDeleteTarget(null)}>
+        <DialogSurface>
+          <DialogBody>
+            <DialogTitle>Delete use case?</DialogTitle>
+            <DialogContent>
+              <Body1>
+                This will permanently remove <b>{deleteTarget?.useCaseName || "this use case"}</b>.
+              </Body1>
+            </DialogContent>
+            <DialogActions>
+              <Button appearance="secondary" onClick={() => setDeleteTarget(null)}>
+                Cancel
+              </Button>
+              <Button appearance="primary" onClick={onConfirmDelete}>
+                Delete
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
+      </Dialog>
+
+      {statusMessage && (
+        <MessageBar intent={statusIntent}>
+          <MessageBarBody>{statusMessage}</MessageBarBody>
+        </MessageBar>
+      )}
     </div>
   );
 }

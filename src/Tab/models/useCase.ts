@@ -51,8 +51,12 @@ export type BusinessImpact =
 export type UseCaseRecord = {
   id: string;
   createdAt: string; // ISO
+  updatedAt?: string; // ISO
   createdByUpn: string; // for now we can store a string
   createdByName: string;
+  voteCount: number;
+  votersUpn: string[];
+  copyCount?: number;
 
   function: UseCaseFunction;
   category: UseCaseCategory;

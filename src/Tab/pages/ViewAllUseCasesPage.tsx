@@ -5,12 +5,15 @@ import {
   Dropdown,
   Field,
   Input,
+  MessageBar,
+  MessageBarBody,
   Option,
   makeStyles,
   Title2,
 } from "@fluentui/react-components";
-import { getAllUseCases, subscribeUseCases } from "../data/useCasesStore";
+import { getAllUseCases, subscribeUseCases, toggleUseCaseVote } from "../data/useCasesStore";
 import { UseCaseCategory, UseCaseFunction, UseCaseRecord } from "../models/useCase";
+import { useCurrentUser } from "../hooks/useCurrentUser";
 import UseCaseCard from "./usecases/UseCaseCard";
 import UseCaseDetailsDialog from "./usecases/UseCaseDetailsDialog";
 
@@ -105,12 +108,15 @@ function sortItems(items: UseCaseRecord[], sortBy: SortBy): UseCaseRecord[] {
 
 export default function ViewAllUseCasesPage(props: { onBack: () => void }) {
   const styles = useStyles();
+  const currentUser = useCurrentUser();
   const [query, setQuery] = React.useState("");
   const [functionFilter, setFunctionFilter] = React.useState("all");
   const [categoryFilter, setCategoryFilter] = React.useState("all");
   const [sortBy, setSortBy] = React.useState<SortBy>("recent");
   const [items, setItems] = React.useState<UseCaseRecord[]>(() => getAllUseCases());
   const [selected, setSelected] = React.useState<UseCaseRecord | null>(null);
+  const [statusMessage, setStatusMessage] = React.useState<string | null>(null);
+  const [statusIntent, setStatusIntent] = React.useState<"success" | "error">("success");
 
   React.useEffect(() => subscribeUseCases(() => setItems(getAllUseCases())), []);
 
@@ -125,6 +131,12 @@ export default function ViewAllUseCasesPage(props: { onBack: () => void }) {
       setSelected(refreshed);
     }
   }, [items, selected]);
+
+  React.useEffect(() => {
+    if (!statusMessage) return;
+    const timeoutId = window.setTimeout(() => setStatusMessage(null), 2200);
+    return () => window.clearTimeout(timeoutId);
+  }, [statusMessage]);
 
   const functionOptions = React.useMemo(() => uniqueFunctions(items), [items]);
   const categoryOptions = React.useMemo(() => uniqueCategories(items), [items]);
@@ -160,6 +172,34 @@ export default function ViewAllUseCasesPage(props: { onBack: () => void }) {
 
     return sortItems(byCategory, sortBy);
   }, [items, query, functionFilter, categoryFilter, sortBy]);
+
+  function normalizeUpn(value: string): string {
+    return (value || "").trim().toLowerCase();
+  }
+
+  function onToggleVote(useCase: UseCaseRecord) {
+    const voterUpn = normalizeUpn(currentUser.upn);
+    if (!voterUpn) {
+      setStatusMessage("Could not determine your account for voting.");
+      setStatusIntent("error");
+      return;
+    }
+
+    const before = Array.isArray(useCase.votersUpn)
+      ? useCase.votersUpn.map((value) => normalizeUpn(value)).filter(Boolean)
+      : [];
+    const wasVoted = before.includes(voterUpn);
+    const updated = toggleUseCaseVote(useCase.id, voterUpn);
+
+    if (!updated) {
+      setStatusMessage("Could not update vote right now.");
+      setStatusIntent("error");
+      return;
+    }
+
+    setStatusMessage(wasVoted ? "Vote removed." : "Upvoted.");
+    setStatusIntent("success");
+  }
 
   return (
     <div className={styles.root}>
@@ -253,7 +293,13 @@ export default function ViewAllUseCasesPage(props: { onBack: () => void }) {
           <Body1 className={styles.empty}>No use cases found.</Body1>
         ) : (
           filtered.map((useCase) => (
-            <UseCaseCard key={useCase.id} useCase={useCase} onDetails={setSelected} />
+            <UseCaseCard
+              key={useCase.id}
+              useCase={useCase}
+              onToggleVote={onToggleVote}
+              currentUserUpn={currentUser.upn}
+              onDetails={setSelected}
+            />
           ))
         )}
       </div>
@@ -264,7 +310,15 @@ export default function ViewAllUseCasesPage(props: { onBack: () => void }) {
         onOpenChange={(open) => {
           if (!open) setSelected(null);
         }}
+        onToggleVote={onToggleVote}
+        currentUserUpn={currentUser.upn}
       />
+
+      {statusMessage && (
+        <MessageBar intent={statusIntent}>
+          <MessageBarBody>{statusMessage}</MessageBarBody>
+        </MessageBar>
+      )}
     </div>
   );
 }

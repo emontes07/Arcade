@@ -1,6 +1,8 @@
 import * as React from "react";
 import {
   Button,
+  MessageBar,
+  MessageBarBody,
   Field,
   Input,
   Textarea,
@@ -14,7 +16,7 @@ import {
   CardFooter,
   Divider,
 } from "@fluentui/react-components";
-import { addUseCase } from "../data/useCasesStore";
+import { addUseCase, updateUseCase } from "../data/useCasesStore";
 import {
   UseCaseRecord,
   UseCaseFunction,
@@ -86,10 +88,19 @@ function uid() {
 
 type RequiredFieldKey = "fn" | "cat" | "name" | "challenge" | "solution" | "prompt";
 
-export default function SubmitUseCasePage(props?: { onBack?: () => void }) {
+type SubmitUseCasePageProps = {
+  onBack?: () => void;
+  mode?: "create" | "edit";
+  initialRecord?: UseCaseRecord | null;
+  onSaved?: (record: UseCaseRecord) => void;
+};
+
+export default function SubmitUseCasePage(props?: SubmitUseCasePageProps) {
   const s = useStyles();
   // ...
-  const currentUser = useCurrentUser(); 
+  const currentUser = useCurrentUser();
+  const mode = props?.mode ?? "create";
+  const isEditMode = mode === "edit";
 
   // NEW: only show red after interaction or submit attempt
   const [showErrors, setShowErrors] = React.useState(false);
@@ -119,6 +130,7 @@ export default function SubmitUseCasePage(props?: { onBack?: () => void }) {
   const [impactVal, setImpactVal] = React.useState<BusinessImpact | "">("");
 
   const [submitted, setSubmitted] = React.useState(false);
+  const [submitError, setSubmitError] = React.useState<string | null>(null);
 
   const errors = {
     fn: !fn ? "Function is required" : "",
@@ -143,22 +155,52 @@ export default function SubmitUseCasePage(props?: { onBack?: () => void }) {
     setEaseVal("");
     setImpactVal("");
     setSubmitted(false);
+    setSubmitError(null);
 
     // reset validation UX
     setShowErrors(false);
     setTouched({ fn: false, cat: false, name: false, challenge: false, solution: false, prompt: false });
   };
 
+  React.useEffect(() => {
+    if (!isEditMode || !props?.initialRecord) return;
+    const record = props.initialRecord;
+    setFn(record.function);
+    setCat(record.category);
+    setName(record.useCaseName || "");
+    setChallenge(record.challenge || "");
+    setSolution(record.solution || "");
+    setPromptActivity(record.promptActivity || "");
+    setTech(record.technology || "");
+    setSaved(record.timeSavedPerWeek || "");
+    setEaseVal(record.easeOfImplementation || "");
+    setImpactVal(record.businessImpact || "");
+    setSubmitted(false);
+    setSubmitError(null);
+    setShowErrors(false);
+    setTouched({ fn: false, cat: false, name: false, challenge: false, solution: false, prompt: false });
+  }, [isEditMode, props?.initialRecord]);
+
   const submit = () => {
     // turn on validation UI if user tries to submit
+    setSubmitError(null);
     setShowErrors(true);
     if (hasErrors) return;
 
+    if (isEditMode && !props?.initialRecord) {
+      setSubmitError("Could not find the use case to edit.");
+      return;
+    }
+
     const record: UseCaseRecord = {
-      id: uid(),
-      createdAt: new Date().toISOString(),
-      createdByUpn: currentUser.upn,
-      createdByName: currentUser.name,
+      id: props?.initialRecord?.id || uid(),
+      createdAt: props?.initialRecord?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      createdByUpn: props?.initialRecord?.createdByUpn || currentUser.upn,
+      createdByName: props?.initialRecord?.createdByName || currentUser.name,
+      voteCount: props?.initialRecord?.voteCount || 0,
+      votersUpn: props?.initialRecord?.votersUpn || [],
+      copyCount: props?.initialRecord?.copyCount || 0,
       function: fn as UseCaseFunction,
       category: cat as UseCaseCategory,
       useCaseName: name.trim(),
@@ -171,7 +213,26 @@ export default function SubmitUseCasePage(props?: { onBack?: () => void }) {
       businessImpact: impactVal || undefined,
     };
 
+    if (isEditMode) {
+      const currentUpn = (currentUser.upn || "").trim().toLowerCase();
+      const ownerUpn = (record.createdByUpn || "").trim().toLowerCase();
+      if (!currentUpn || !ownerUpn || currentUpn !== ownerUpn) {
+        setSubmitError("Only the submitter can edit this use case.");
+        return;
+      }
+
+      const updated = updateUseCase(record.id, record);
+      if (!updated) {
+        setSubmitError("Could not save changes right now.");
+        return;
+      }
+      props?.onSaved?.(updated);
+      setSubmitted(true);
+      return;
+    }
+
     addUseCase(record);
+    props?.onSaved?.(record);
     setSubmitted(true);
   };
 
@@ -180,10 +241,12 @@ export default function SubmitUseCasePage(props?: { onBack?: () => void }) {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 }}>
         <div style={{ display: "grid", gap: 6, minWidth: 0 }}>
           <Title1 style={{ margin: 0 }}>
-            Submit Use Case
+            {isEditMode ? "Edit Use Case" : "Submit Use Case"}
           </Title1>
           <Body1 style={{ margin: 0 }}>
-            Submit your Copilot use case so others can learn from your experience and avoid duplicates.
+            {isEditMode
+              ? "Update your submitted use case."
+              : "Submit your Copilot use case so others can learn from your experience and avoid duplicates."}
           </Body1>
         </div>
         {props?.onBack && (
@@ -207,6 +270,7 @@ export default function SubmitUseCasePage(props?: { onBack?: () => void }) {
               <Dropdown
                 placeholder="Select function"
                 selectedOptions={fn ? [fn] : []}
+                value={fn || undefined}
                 onOptionSelect={(_, d) => {
                   setFn((d.optionValue ?? "") as any);
                   touch("fn");
@@ -229,6 +293,7 @@ export default function SubmitUseCasePage(props?: { onBack?: () => void }) {
               <Dropdown
                 placeholder="Select category"
                 selectedOptions={cat ? [cat] : []}
+                value={cat || undefined}
                 onOptionSelect={(_, d) => {
                   setCat((d.optionValue ?? "") as any);
                   touch("cat");
@@ -313,6 +378,7 @@ export default function SubmitUseCasePage(props?: { onBack?: () => void }) {
               <Dropdown
                 placeholder="Select tool"
                 selectedOptions={tech ? [tech] : []}
+                value={tech || undefined}
                 onOptionSelect={(_, d) => setTech((d.optionValue ?? "") as any)}
               >
                 {technologies.map((x) => (
@@ -327,6 +393,7 @@ export default function SubmitUseCasePage(props?: { onBack?: () => void }) {
               <Dropdown
                 placeholder="Select"
                 selectedOptions={saved ? [saved] : []}
+                value={saved || undefined}
                 onOptionSelect={(_, d) => setSaved((d.optionValue ?? "") as any)}
               >
                 {timeSaved.map((x) => (
@@ -341,6 +408,7 @@ export default function SubmitUseCasePage(props?: { onBack?: () => void }) {
               <Dropdown
                 placeholder="Select"
                 selectedOptions={easeVal ? [easeVal] : []}
+                value={easeVal || undefined}
                 onOptionSelect={(_, d) => setEaseVal((d.optionValue ?? "") as any)}
               >
                 {ease.map((x) => (
@@ -355,6 +423,7 @@ export default function SubmitUseCasePage(props?: { onBack?: () => void }) {
               <Dropdown
                 placeholder="Select"
                 selectedOptions={impactVal ? [impactVal] : []}
+                value={impactVal || undefined}
                 onOptionSelect={(_, d) => setImpactVal((d.optionValue ?? "") as any)}
               >
                 {impact.map((x) => (
@@ -366,9 +435,20 @@ export default function SubmitUseCasePage(props?: { onBack?: () => void }) {
             </Field>
           </div>
 
+          {submitError && (
+            <div style={{ marginTop: 12 }}>
+              <MessageBar intent="error">
+                <MessageBarBody>{submitError}</MessageBarBody>
+              </MessageBar>
+            </div>
+          )}
           {submitted && (
             <div style={{ marginTop: 12 }}>
-              <Body1>✅ Submitted! Check “View All Use Cases” to see it listed.</Body1>
+              <Body1>
+                {isEditMode
+                  ? "✅ Saved changes."
+                  : "✅ Submitted! Check “View All Use Cases” to see it listed."}
+              </Body1>
             </div>
           )}
         </div>
@@ -381,7 +461,7 @@ export default function SubmitUseCasePage(props?: { onBack?: () => void }) {
 
             {/* Option A: keep disabled until valid (your current behavior) */}
             <Button appearance="primary" onClick={submit} disabled={hasErrors}>
-              Submit
+              {isEditMode ? "Save" : "Submit"}
             </Button>
 
             {/* Option B: let user click Submit and then show errors (swap with above if preferred)
