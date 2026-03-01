@@ -26,7 +26,7 @@ import PromptCard from "./prompts/PromptCard";
 import PromptDetailsDialog from "./prompts/PromptDetailsDialog";
 import PromptSubmitDialog from "./prompts/PromptSubmitDialog";
 import PromptEmptyState from "./prompts/PromptEmptyState";
-import { normalizeTag, normalizeTags } from "../data/tagNormalization";
+import { normalizeTag, normalizeTags } from "../../data/taxonomy";
 
 const PREFERENCES_KEY = "adoptionArcade.prompts.filters.v1";
 const ALL_APP_FILTER = "all";

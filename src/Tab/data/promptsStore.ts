@@ -1,4 +1,5 @@
 import { AttachmentRecord, PromptRecord } from "../models/prompt";
+import { dedupeTags } from "../../data/taxonomy";
 
 export const PROMPTS_DATA_KEY = "adoptionArcade.prompts.data.v1";
 
@@ -93,7 +94,11 @@ function withDefaults(prompt: PromptRecord): PromptRecord {
     author,
     createdByUpn,
     createdByName,
-    tags: Array.isArray(prompt.tags) ? prompt.tags : [],
+    tags: dedupeTags(
+      Array.isArray(prompt.tags)
+        ? prompt.tags
+        : []
+    ),
     attachments: Array.isArray(prompt.attachments)
       ? prompt.attachments.filter(isAttachmentRecord).map(normalizeAttachmentRecord)
       : [],

@@ -13,6 +13,7 @@ import {
   votePrompt,
 } from "../../Tab/data/promptsStore";
 import { AttachmentRecord, PromptComment, PromptRecord } from "../../Tab/models/prompt";
+import { dedupeTags } from "../../data/taxonomy";
 
 const MAX_ATTACHMENT_SIZE_BYTES = 25 * 1024 * 1024;
 const DEFAULT_COMMENTS_LIMIT = 20;
@@ -263,7 +264,7 @@ function toTags(value: unknown): string[] {
   if (Array.isArray(value)) {
     const output: string[] = [];
     value.forEach((item) => add(item, output));
-    return output;
+    return dedupeTags(output);
   }
 
   if (typeof value === "string") {
@@ -271,7 +272,7 @@ function toTags(value: unknown): string[] {
     value
       .split(",")
       .forEach((item) => add(item, output));
-    return output;
+    return dedupeTags(output);
   }
 
   return [];

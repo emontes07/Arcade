@@ -17,13 +17,13 @@ import {
 } from "@fluentui/react-components";
 import { AGENT_CATALOG, AgentCatalogItem } from "../data/appCatalog";
 import { getAllAgents, removeAgent, seedAgentsIfEmpty, subscribeAgents, updateAgent } from "../data/agentsStore";
-import { normalizeTag } from "../data/tagNormalization";
 import { useCurrentUser } from "../hooks/useCurrentUser";
 import { AgentAttachmentRecord, AgentRecord, AgentSource } from "../models/agent";
 import defaultAgentImage from "../assets/default-agent.jpg";
 import AgentDetailsDialog from "./agents/AgentDetailsDialog";
 import SubmitAgentPage from "./SubmitAgentPage";
 import { DismissRegular } from "@fluentui/react-icons";
+import { AGENT_DEPARTMENT_OPTIONS, AGENT_TAG_OPTIONS, COMMUNITY_DEPARTMENT, dedupeTags, normalizeDepartment, normalizeTag } from "../../data/taxonomy";
 
 type SourceFilter = "all" | AgentSource;
 
@@ -103,6 +103,19 @@ function normalizeSearchText(value: string): string {
   return value.trim().toLowerCase();
 }
 
+function dedupeDepartments(values: string[]): string[] {
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (const value of values) {
+    const department = normalizeDepartment(value);
+    const key = department.toLowerCase();
+    if (!department || seen.has(key)) continue;
+    seen.add(key);
+    normalized.push(department);
+  }
+  return normalized;
+}
+
 function toCuratedSeed(item: AgentCatalogItem): AgentRecord {
   const now = new Date(0).toISOString();
   const short = item.short.trim();
@@ -115,10 +128,10 @@ function toCuratedSeed(item: AgentCatalogItem): AgentRecord {
     screenshots: Array.isArray(item.screenshots) ? item.screenshots : [],
     prompts: Array.isArray(item.prompts) ? item.prompts : [],
     author: item.author,
-    department: item.department,
+    department: normalizeDepartment(item.department),
     source: item.source,
     requirements: Array.isArray(item.requirements) ? item.requirements : [],
-    tags: Array.isArray(item.tags) ? item.tags : [],
+    tags: dedupeTags(Array.isArray(item.tags) ? item.tags : []),
     agentUrl: item.agentUrl || "",
     createdByName: item.createdByName || item.author,
     createdByUpn: item.createdByUpn,
@@ -131,6 +144,9 @@ function toCuratedSeed(item: AgentCatalogItem): AgentRecord {
 function sourceForAgent(agent: AgentRecord): AgentSource {
   if (agent.source === "official" || agent.source === "community") {
     return agent.source;
+  }
+  if (normalizeDepartment(agent.department).toLowerCase() === COMMUNITY_DEPARTMENT.toLowerCase()) {
+    return "community";
   }
   return "official";
 }
@@ -148,7 +164,7 @@ function AgentCard({
 }) {
   const icon = agent.iconUrl || defaultAgentImage;
   const isCommunity = sourceForAgent(agent) === "community";
-  const displayTags = agent.tags;
+  const displayTags = dedupeTags(agent.tags || []);
 
   return (
     <article className="agent-card" aria-labelledby={`agent-${agent.id}`}>
@@ -237,28 +253,19 @@ export default function AgentsPage() {
   }, [adminUpnAllowlist, currentUser.upn]);
 
   const tagOptions = React.useMemo(() => {
-    const values = new Map<string, string>();
-    agents.forEach((agent) =>
-      (agent.tags || []).forEach((tag) => {
-        const normalized = normalizeTag(tag);
-        if (!normalized) return;
-        const key = normalized.toLowerCase();
-        if (!values.has(key)) {
-          values.set(key, normalized);
-        }
-      })
-    );
-    return ["all", ...Array.from(values.values()).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))];
+    const merged = dedupeTags([
+      ...AGENT_TAG_OPTIONS,
+      ...agents.flatMap((agent) => agent.tags || []),
+    ]);
+    return ["all", ...merged.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))];
   }, [agents]);
 
   const departmentOptions = React.useMemo(() => {
-    const values = new Set<string>();
-    agents.forEach((agent) => {
-      if (agent.department.trim()) {
-        values.add(agent.department.trim());
-      }
-    });
-    return ["all", ...Array.from(values).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))];
+    const normalizedFromAgents = agents
+      .map((agent) => normalizeDepartment(agent.department))
+      .filter(Boolean);
+    const merged = dedupeDepartments([...AGENT_DEPARTMENT_OPTIONS, ...normalizedFromAgents]);
+    return ["all", ...merged.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))];
   }, [agents]);
 
   const filteredAgents = React.useMemo(() => {
@@ -266,12 +273,15 @@ export default function AgentsPage() {
 
     return agents.filter((agent) => {
       const source = sourceForAgent(agent);
-      const normalizedAgentTags = (agent.tags || []).map((tag) => normalizeTag(tag)).filter(Boolean);
+      const normalizedAgentTags = dedupeTags(agent.tags || []);
       if (sourceFilter !== "all" && source !== sourceFilter) return false;
-      if (tagFilter !== "all" && !normalizedAgentTags.some((tag) => normalizeTag(tag) === normalizeTag(tagFilter))) {
+      if (tagFilter !== "all" && !normalizedAgentTags.some((tag) => tag.toLowerCase() === normalizeTag(tagFilter).toLowerCase())) {
         return false;
       }
-      if (departmentFilter !== "all" && agent.department.toLowerCase() !== departmentFilter.toLowerCase()) {
+      if (
+        departmentFilter !== "all" &&
+        normalizeDepartment(agent.department).toLowerCase() !== normalizeDepartment(departmentFilter).toLowerCase()
+      ) {
         return false;
       }
       if (!normalizedQuery) return true;

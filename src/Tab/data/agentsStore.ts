@@ -1,4 +1,5 @@
 import { AgentAttachmentRecord, AgentRecord, AgentSource } from "../models/agent";
+import { COMMUNITY_DEPARTMENT, dedupeTags, normalizeDepartment as normalizeDepartmentValue, normalizeLabel } from "../../data/taxonomy";
 export const AGENTS_DATA_KEY = "adoptionArcade.agents.data.v1";
 
 type StorageLike = {
@@ -35,6 +36,15 @@ function normalizeStringList(items: unknown): string[] {
   }
 
   return normalized;
+}
+
+function normalizeTagsList(items: unknown): string[] {
+  if (!Array.isArray(items)) return [];
+  return dedupeTags(
+    items
+      .map((item) => normalizeText(item))
+      .filter(Boolean)
+  );
 }
 
 function attachmentId(name: string, url: string): string {
@@ -103,11 +113,16 @@ function normalizeSource(source: unknown, createdByUpn: string): AgentSource {
   return createdByUpn ? "community" : "official";
 }
 
-function normalizeDepartment(department: unknown, author: string, source: AgentSource): string {
-  const normalized = normalizeText(department);
+function normalizeDepartmentField(department: unknown, author: string, source: AgentSource): string {
+  const normalized = normalizeDepartmentLabel(normalizeText(department));
   if (normalized) return normalized;
-  if (author) return author;
-  return source === "community" ? "Community shared" : "General";
+  if (author) return normalizeLabel(author);
+  return source === "community" ? COMMUNITY_DEPARTMENT : "General";
+}
+
+function normalizeDepartmentLabel(value: string): string {
+  const normalized = normalizeDepartmentValue(value);
+  return normalized || COMMUNITY_DEPARTMENT;
 }
 
 function withDefaults(item: unknown): AgentRecord | null {
@@ -130,11 +145,13 @@ function withDefaults(item: unknown): AgentRecord | null {
   const rawCreatedByUpn = normalizeText(maybe.createdByUpn);
   const rawCreatedByName = normalizeText(maybe.createdByName);
   const source = normalizeSource((maybe as { source?: unknown }).source, rawCreatedByUpn);
+  const department = normalizeDepartmentField((maybe as { department?: unknown }).department, normalizeText(maybe.author), source);
+  const effectiveSource =
+    department.toLowerCase() === COMMUNITY_DEPARTMENT.toLowerCase() ? "community" : source;
   const author =
-    source === "community"
-      ? "Community shared"
+    effectiveSource === "community"
+      ? COMMUNITY_DEPARTMENT
       : resolveAuthor(normalizeText(maybe.author), rawCreatedByName, rawCreatedByUpn);
-  const department = normalizeDepartment((maybe as { department?: unknown }).department, author, source);
   const createdAt = normalizeText(maybe.createdAt) || new Date(0).toISOString();
   const updatedAt = normalizeText(maybe.updatedAt) || createdAt;
   const createdByUpn = rawCreatedByUpn || undefined;
@@ -148,12 +165,12 @@ function withDefaults(item: unknown): AgentRecord | null {
     iconUrl,
     author,
     department,
-    source,
+    source: effectiveSource,
     agentUrl: normalizeText(maybe.agentUrl),
     screenshots: normalizeStringList(maybe.screenshots),
     prompts: normalizeStringList(maybe.prompts),
     requirements: normalizeStringList(maybe.requirements),
-    tags: normalizeStringList(maybe.tags),
+    tags: normalizeTagsList(maybe.tags),
     attachments: normalizeAttachmentRecords(maybe.attachments),
     createdByUpn,
     createdByName,
@@ -226,7 +243,7 @@ export function addAgent(record: AgentRecord): AgentRecord {
     ...record,
     updatedAt: now,
     source: record.source || "community",
-    department: normalizeDepartment(record.department, record.author || "", "community"),
+    department: normalizeDepartmentField(record.department, record.author || "", "community"),
     author: resolveAuthor(record.author || "", createdByName, createdByUpn),
   });
 
@@ -252,7 +269,7 @@ export function updateAgent(agentId: string, patch: Partial<AgentRecord>): Agent
       ...patch,
       updatedAt: now,
       source: patch.source || record.source,
-      department: normalizeDepartment(patch.department, patch.author || record.author, patch.source || record.source),
+      department: normalizeDepartmentField(patch.department, patch.author || record.author, patch.source || record.source),
       author: resolveAuthor(
         normalizeText(patch.author) || record.author,
         normalizeText(patch.createdByName) || normalizeText(record.createdByName),

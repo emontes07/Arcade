@@ -15,8 +15,7 @@ import {
   Text,
   Textarea,
 } from "@fluentui/react-components";
-import { APP_OPTIONS, DEPARTMENT_OPTIONS } from "../../../data/taxonomy";
-import { normalizeTag, normalizeTags } from "../../data/tagNormalization";
+import { APP_OPTIONS, DEPARTMENT_OPTIONS, normalizeTag, normalizeTags } from "../../../data/taxonomy";
 import defaultPromptImage from "../../assets/prompt-default.png";
 
 const COVER_IMAGE_TYPES = new Set([

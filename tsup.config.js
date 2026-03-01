@@ -14,6 +14,7 @@ module.exports = {
   entry: [
     "src/index.ts",
     "src/server/routes/prompts.ts",
+    "src/data/taxonomy.ts",
     "src/Tab/data/promptsStore.ts",
     "src/Tab/data/promptsSeed.ts",
     "src/Tab/models/prompt.ts",

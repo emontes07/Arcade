@@ -18,11 +18,10 @@ import {
   Title1,
   makeStyles,
 } from "@fluentui/react-components";
-import { AGENT_CATALOG } from "../data/appCatalog";
 import { addAgent, updateAgent } from "../data/agentsStore";
-import { normalizeTag } from "../data/tagNormalization";
 import { useCurrentUser } from "../hooks/useCurrentUser";
 import { AgentAttachmentRecord, AgentRecord } from "../models/agent";
+import { AGENT_DEPARTMENT_OPTIONS, AGENT_TAG_OPTIONS, COMMUNITY_DEPARTMENT, dedupeTags, normalizeTag } from "../../data/taxonomy";
 
 type RequiredFieldKey = "name" | "short" | "agentUrl" | "tags";
 export type SubmitAgentMode = "create" | "edit";
@@ -60,18 +59,6 @@ type FormState = {
   screenshotFiles: PendingFile[];
   attachments: PendingFile[];
 };
-
-const DEPARTMENT_OPTIONS = [
-  "Community shared",
-  "IT",
-  "HR",
-  "Sales",
-  "Marketing",
-  "Finance",
-  "Operations",
-  "Customer Service",
-  "Other",
-] as const;
 
 const useStyles = makeStyles({
   wrap: {
@@ -180,25 +167,17 @@ function normalizeText(value: string): string {
 }
 
 function dedupeTagsCaseInsensitive(tags: string[]): string[] {
-  const seen = new Set<string>();
-  const result: string[] = [];
-
-  for (const tag of tags) {
-    const normalized = normalizeText(tag);
-    if (!normalized) continue;
-    const key = normalized.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    result.push(normalized);
-  }
-
-  return result;
+  return dedupeTags(
+    tags
+      .map((tag) => normalizeText(tag))
+      .filter(Boolean)
+  );
 }
 
-// Use curated catalog tags as suggestions so submission follows existing taxonomy.
 function deriveSuggestedTags(): string[] {
-  const tags = AGENT_CATALOG.flatMap((agent) => agent.tags || []);
-  return dedupeTagsCaseInsensitive(tags).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  return dedupeTagsCaseInsensitive(AGENT_TAG_OPTIONS).sort((a, b) =>
+    a.localeCompare(b, undefined, { sensitivity: "base" })
+  );
 }
 
 function isHttpsUrl(value: string): boolean {
@@ -269,7 +248,7 @@ const EMPTY_FORM: FormState = {
   name: "",
   short: "",
   longDescription: "",
-  department: "Community shared",
+  department: COMMUNITY_DEPARTMENT,
   agentUrl: "",
   tags: [],
   customTagText: "",
@@ -306,7 +285,7 @@ function toFormState(agent: AgentRecord | null | undefined): FormState {
     name: agent.name || "",
     short: agent.short || "",
     longDescription: agent.longDescription || "",
-    department: agent.department || "Community shared",
+    department: agent.department || COMMUNITY_DEPARTMENT,
     agentUrl: agent.agentUrl || "",
     tags: dedupeTagsCaseInsensitive(agent.tags || []),
     customTagText: "",
@@ -567,8 +546,8 @@ export default function SubmitAgentPage({
       iconUrl,
       screenshots,
       prompts: splitLines(form.promptsText),
-      author: source === "community" ? "Community shared" : (base?.author || createdByName || createdByUpn),
-      department: form.department.trim() || "Community shared",
+      author: source === "community" ? COMMUNITY_DEPARTMENT : (base?.author || createdByName || createdByUpn),
+      department: form.department.trim() || COMMUNITY_DEPARTMENT,
       source,
       requirements: splitLines(form.requirementsText),
       tags: dedupeTagsCaseInsensitive(form.tags),
@@ -691,7 +670,7 @@ export default function SubmitAgentPage({
                 value={form.department}
                 onChange={(event) => setField("department", event.target.value)}
               >
-                {DEPARTMENT_OPTIONS.map((department) => (
+                {AGENT_DEPARTMENT_OPTIONS.map((department) => (
                   <option key={department} value={department}>
                     {department}
                   </option>
