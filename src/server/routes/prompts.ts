@@ -4,7 +4,14 @@ import multer from "multer";
 import path from "path";
 
 import { PROMPTS_SEED } from "../../Tab/data/promptsSeed";
-import { addPrompt, listPrompts, seedPromptsIfEmpty, votePrompt } from "../../Tab/data/promptsStore";
+import {
+  addPrompt,
+  deletePrompt as deletePromptRecord,
+  listPrompts,
+  seedPromptsIfEmpty,
+  updatePrompt as updatePromptRecord,
+  votePrompt,
+} from "../../Tab/data/promptsStore";
 import { AttachmentRecord, PromptComment, PromptRecord } from "../../Tab/models/prompt";
 
 const MAX_ATTACHMENT_SIZE_BYTES = 25 * 1024 * 1024;
@@ -123,6 +130,10 @@ function promptExists(promptId: string): boolean {
   return listPrompts().some((prompt) => prompt.id === promptId);
 }
 
+function getPromptById(promptId: string): PromptRecord | null {
+  return listPrompts().find((prompt) => prompt.id === promptId) ?? null;
+}
+
 function isPromptComment(item: unknown): item is PromptComment {
   if (!item || typeof item !== "object") return false;
   const comment = item as Partial<PromptComment>;
@@ -176,6 +187,35 @@ function appendPromptComment(comment: PromptComment) {
   const current = Array.isArray(index[comment.promptId]) ? index[comment.promptId].filter(isPromptComment) : [];
   index[comment.promptId] = [...current, comment];
   writeCommentsIndex(index);
+}
+
+function removePromptArtifacts(promptId: string) {
+  const attachmentsIndex = readAttachmentIndex();
+  const promptAttachments = Array.isArray(attachmentsIndex[promptId]) ? attachmentsIndex[promptId] : [];
+
+  for (const attachment of promptAttachments) {
+    const relativePath = (attachment.url || "").replace(/^\/+/, "");
+    if (!relativePath) continue;
+    const absolutePath = path.join(process.cwd(), "dist", relativePath);
+    try {
+      if (fs.existsSync(absolutePath)) {
+        fs.unlinkSync(absolutePath);
+      }
+    } catch {
+      // Best effort cleanup for dev storage.
+    }
+  }
+
+  if (promptId in attachmentsIndex) {
+    delete attachmentsIndex[promptId];
+    writeAttachmentIndex(attachmentsIndex);
+  }
+
+  const commentsIndex = readCommentsIndex();
+  if (promptId in commentsIndex) {
+    delete commentsIndex[promptId];
+    writeCommentsIndex(commentsIndex);
+  }
 }
 
 function toInt(value: unknown, fallback: number): number {
@@ -279,6 +319,69 @@ export function registerPromptsRoutes(ex: any) {
 
     const created = addPrompt(record);
     return res.status(201).json(created);
+  });
+
+  router.put("/:id", (req, res) => {
+    const promptId = toNonEmptyString(req.params.id);
+    if (!promptId) {
+      return res.status(400).json({ error: "Missing prompt id" });
+    }
+
+    const current = getPromptById(promptId);
+    if (!current) {
+      return res.status(404).json({ error: "Prompt not found" });
+    }
+
+    const body = (req.body ?? {}) as CreatePromptBody;
+    const title = toNonEmptyString(body.title);
+    const promptText = toNonEmptyString(body.promptText || body.text);
+    const app = toNonEmptyString(body.app);
+    const team = toNonEmptyString(body.team);
+
+    if (!title || !promptText || !app || !team) {
+      return res.status(400).json({
+        error: "Validation failed",
+        required: ["title", "promptText", "app", "team"],
+      });
+    }
+
+    const coverImageUrl =
+      typeof body.coverImageUrl === "string"
+        ? toNonEmptyString(body.coverImageUrl) || undefined
+        : current.coverImageUrl;
+
+    const updated = updatePromptRecord({
+      ...current,
+      title,
+      app,
+      team,
+      text: promptText,
+      promptText,
+      coverImageUrl,
+      tags: Array.isArray(body.tags) || typeof body.tags === "string" ? toTags(body.tags) : current.tags,
+      updatedAt: new Date().toISOString(),
+    });
+
+    if (!updated) {
+      return res.status(404).json({ error: "Prompt not found" });
+    }
+
+    return res.status(200).json(updated);
+  });
+
+  router.delete("/:id", (req, res) => {
+    const promptId = toNonEmptyString(req.params.id);
+    if (!promptId) {
+      return res.status(400).json({ error: "Missing prompt id" });
+    }
+
+    const deleted = deletePromptRecord(promptId);
+    if (!deleted) {
+      return res.status(404).json({ error: "Prompt not found" });
+    }
+
+    removePromptArtifacts(promptId);
+    return res.status(200).json({ ok: true, id: promptId });
   });
 
   router.post("/:id/vote", (req, res) => {

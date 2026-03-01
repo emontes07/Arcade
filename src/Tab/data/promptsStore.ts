@@ -55,12 +55,12 @@ function withDefaults(prompt: PromptRecord): PromptRecord {
     ? rawCreatedByUpn
     : rawAuthor.includes("@")
       ? rawAuthor
-      : "";
+      : "unknown@unknown";
   const createdByName = !isUnknownIdentity(rawCreatedByName)
     ? rawCreatedByName
     : !rawAuthor.includes("@") && !isUnknownIdentity(rawAuthor)
       ? rawAuthor
-      : "";
+      : "Unknown";
   const author = resolvePromptAuthor(rawAuthor, createdByName, createdByUpn);
 
   const votersUpn = normalizeUpnList(
@@ -213,6 +213,38 @@ export function addPrompt(prompt: PromptRecord): PromptRecord {
   writeAll(sortByRecency(next));
   notify();
   return created;
+}
+
+export function updatePrompt(prompt: PromptRecord): PromptRecord | null {
+  const now = new Date().toISOString();
+  let updatedPrompt: PromptRecord | null = null;
+
+  const updated = readAll().map((current) => {
+    if (current.id !== prompt.id) return current;
+
+    updatedPrompt = withDefaults({
+      ...current,
+      ...prompt,
+      id: current.id,
+      updatedAt: prompt.updatedAt || now,
+    });
+
+    return updatedPrompt;
+  });
+
+  if (!updatedPrompt) return null;
+  writeAll(updated);
+  notify();
+  return updatedPrompt;
+}
+
+export function deletePrompt(id: string): boolean {
+  const current = readAll();
+  const updated = current.filter((prompt) => prompt.id !== id);
+  if (updated.length === current.length) return false;
+  writeAll(updated);
+  notify();
+  return true;
 }
 
 export function updatePromptUsage(id: string, delta = 1): void {

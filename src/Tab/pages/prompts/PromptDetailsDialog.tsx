@@ -22,6 +22,8 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   onCopy: (prompt: PromptRecord) => void | Promise<void>;
   onShare: (prompt: PromptRecord) => void | Promise<void>;
+  onEdit: (prompt: PromptRecord) => void;
+  onDelete: (prompt: PromptRecord) => void | Promise<void>;
 };
 
 function formatDate(value: string): string {
@@ -340,6 +342,9 @@ export default function PromptDetailsDialog(props: Props) {
   const updatedLabel = formatDate(prompt.updatedAt || prompt.createdAt);
   const authorLabel = getPromptAuthorLabel(prompt);
   const previewImageSrc = getPromptImageSrc(prompt, attachments);
+  const ownerUpn = (prompt.createdByUpn || "").trim().toLowerCase();
+  const currentUpn = (currentUser.upn || "").trim().toLowerCase();
+  const canManage = !!ownerUpn && !!currentUpn && ownerUpn === currentUpn;
 
   return (
     <Dialog
@@ -430,6 +435,16 @@ export default function PromptDetailsDialog(props: Props) {
                     <Button appearance="secondary" onClick={() => props.onShare(prompt)}>
                       Share
                     </Button>
+                    {canManage && (
+                      <Button appearance="secondary" onClick={() => props.onEdit(prompt)}>
+                        Edit
+                      </Button>
+                    )}
+                    {canManage && (
+                      <Button appearance="secondary" onClick={() => props.onDelete(prompt)}>
+                        Delete
+                      </Button>
+                    )}
                   </div>
                 </section>
 

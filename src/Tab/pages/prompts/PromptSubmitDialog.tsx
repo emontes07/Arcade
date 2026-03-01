@@ -41,10 +41,13 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   onChange: (values: SubmitValues) => void;
   onSubmit: () => void;
+  mode?: "create" | "edit";
 };
 
 export default function PromptSubmitDialog(props: Props) {
   const { values } = props;
+  const mode = props.mode ?? "create";
+  const isEdit = mode === "edit";
   const coverInputRef = React.useRef<HTMLInputElement>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [coverImageError, setCoverImageError] = React.useState<string | null>(null);
@@ -190,7 +193,7 @@ export default function PromptSubmitDialog(props: Props) {
     <Dialog open={props.open} onOpenChange={(_, data) => props.onOpenChange(data.open)}>
       <DialogSurface className="prompt-submit-dialog">
         <DialogBody>
-          <DialogTitle>Submit your own prompt</DialogTitle>
+          <DialogTitle>{isEdit ? "Edit prompt" : "Submit your own prompt"}</DialogTitle>
           <DialogContent>
             <div className="prompt-submit-form">
               <Field label="App" required>
@@ -309,7 +312,7 @@ export default function PromptSubmitDialog(props: Props) {
               Cancel
             </Button>
             <Button appearance="primary" onClick={props.onSubmit} disabled={hasErrors}>
-              Submit
+              {isEdit ? "Save" : "Submit"}
             </Button>
           </DialogActions>
         </DialogBody>

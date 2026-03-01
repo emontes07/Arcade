@@ -11,8 +11,10 @@ import { APP_CATALOG, normalizeAppKey } from "../data/appCatalog";
 import { PROMPTS_SEED } from "../data/promptsSeed";
 import {
   addPrompt,
+  deletePrompt as deletePromptFromStore,
   getAllPrompts,
   updatePromptUsage,
+  updatePrompt as updatePromptInStore,
   upvotePrompt,
   seedPromptsIfEmpty,
   subscribePrompts,
@@ -54,6 +56,12 @@ const EMPTY_SUBMIT_FORM: SubmitForm = {
 
 function normalize(value: string): string {
   return value.trim().toLowerCase();
+}
+
+function isPromptOwner(prompt: PromptRecord, currentUserUpn: string): boolean {
+  const ownerUpn = (prompt.createdByUpn || "").trim().toLowerCase();
+  const viewerUpn = (currentUserUpn || "").trim().toLowerCase();
+  return !!ownerUpn && !!viewerUpn && ownerUpn === viewerUpn;
 }
 
 function resolvePromptAuthor(author?: string, createdByName?: string, createdByUpn?: string): string {
@@ -128,6 +136,8 @@ export default function PromptsPage() {
   const [statusMessage, setStatusMessage] = React.useState<string | null>(null);
   const [statusIntent, setStatusIntent] = React.useState<"success" | "error">("success");
   const [showSubmit, setShowSubmit] = React.useState(false);
+  const [submitMode, setSubmitMode] = React.useState<"create" | "edit">("create");
+  const [editingPromptId, setEditingPromptId] = React.useState<string | null>(null);
   const [submitForm, setSubmitForm] = React.useState<SubmitForm>(EMPTY_SUBMIT_FORM);
 
   React.useEffect(() => {
@@ -151,6 +161,18 @@ export default function PromptsPage() {
     const timeoutId = window.setTimeout(() => setStatusMessage(null), 2600);
     return () => window.clearTimeout(timeoutId);
   }, [statusMessage]);
+
+  React.useEffect(() => {
+    if (!selectedPrompt) return;
+    const refreshed = prompts.find((prompt) => prompt.id === selectedPrompt.id) || null;
+    if (!refreshed) {
+      setSelectedPrompt(null);
+      return;
+    }
+    if (refreshed !== selectedPrompt) {
+      setSelectedPrompt(refreshed);
+    }
+  }, [prompts, selectedPrompt]);
 
   const apps = React.useMemo(
     () => {
@@ -277,6 +299,140 @@ export default function PromptsPage() {
     setStatusIntent("success");
   }
 
+  function toLocalPromptRecord(apiPrompt: PromptRecord, form: SubmitForm): PromptRecord {
+    const createdByUpn = (apiPrompt.createdByUpn || "").trim() || "unknown@unknown";
+    const createdByName = (apiPrompt.createdByName || "").trim() || "Unknown";
+    const author = resolvePromptAuthor(apiPrompt.author, createdByName, createdByUpn);
+
+    return {
+      ...apiPrompt,
+      id: apiPrompt.id || uid(),
+      title: apiPrompt.title || form.title.trim(),
+      text: apiPrompt.text || apiPrompt.promptText || form.promptText.trim(),
+      author,
+      createdByUpn,
+      createdByName,
+      app: apiPrompt.app || form.app.trim(),
+      team: apiPrompt.team || form.team.trim(),
+      coverImageUrl:
+        typeof apiPrompt.coverImageUrl === "string"
+          ? apiPrompt.coverImageUrl || undefined
+          : form.coverImageUrl || undefined,
+      usage: typeof apiPrompt.usage === "number" ? apiPrompt.usage : 0,
+      votes: typeof apiPrompt.votes === "number" ? apiPrompt.votes : 0,
+      votersUpn: Array.isArray(apiPrompt.votersUpn)
+        ? apiPrompt.votersUpn
+        : Array.isArray(apiPrompt.votedByUpns)
+          ? apiPrompt.votedByUpns
+          : [],
+      votedByUpns: Array.isArray(apiPrompt.votedByUpns) ? apiPrompt.votedByUpns : [],
+      tags: Array.isArray(apiPrompt.tags) ? apiPrompt.tags : [],
+      attachments: Array.isArray(apiPrompt.attachments) ? apiPrompt.attachments : [],
+      createdAt: apiPrompt.createdAt || new Date().toISOString(),
+      updatedAt: apiPrompt.updatedAt || new Date().toISOString(),
+    };
+  }
+
+  async function uploadPendingAttachments(promptId: string, files: File[]) {
+    let uploadedCount = 0;
+    let failedCount = 0;
+
+    for (const file of files) {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("uploadedByUpn", currentUser.upn);
+      formData.append("uploadedByName", currentUser.name);
+
+      try {
+        const uploadResponse = await fetch(`/api/prompts/${encodeURIComponent(promptId)}/attachments`, {
+          method: "POST",
+          body: formData,
+        });
+
+        if (uploadResponse.ok) {
+          uploadedCount += 1;
+        } else {
+          failedCount += 1;
+        }
+      } catch {
+        failedCount += 1;
+      }
+    }
+
+    return { uploadedCount, failedCount };
+  }
+
+  function closeSubmitDialog() {
+    setShowSubmit(false);
+    setSubmitMode("create");
+    setEditingPromptId(null);
+    setSubmitForm(EMPTY_SUBMIT_FORM);
+  }
+
+  function openCreatePromptDialog() {
+    setSubmitMode("create");
+    setEditingPromptId(null);
+    setSubmitForm(EMPTY_SUBMIT_FORM);
+    setShowSubmit(true);
+  }
+
+  function openEditPromptDialog(prompt: PromptRecord) {
+    if (!isPromptOwner(prompt, currentUser.upn)) {
+      setStatusMessage("Only the prompt owner can edit this prompt.");
+      setStatusIntent("error");
+      return;
+    }
+
+    setSubmitMode("edit");
+    setEditingPromptId(prompt.id);
+    setSubmitForm({
+      app: prompt.app || "",
+      team: prompt.team || "",
+      title: prompt.title || "",
+      promptText: prompt.text || "",
+      coverImageUrl: prompt.coverImageUrl || "",
+      attachments: [],
+    });
+    setShowSubmit(true);
+  }
+
+  async function onDeletePrompt(prompt: PromptRecord) {
+    if (!isPromptOwner(prompt, currentUser.upn)) {
+      setStatusMessage("Only the prompt owner can delete this prompt.");
+      setStatusIntent("error");
+      return;
+    }
+
+    if (!window.confirm("Delete prompt?")) {
+      return;
+    }
+
+    try {
+      const response = await fetch(`/api/prompts/${encodeURIComponent(prompt.id)}`, {
+        method: "DELETE",
+      });
+
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as ApiErrorPayload | null;
+        const responseError = payload && typeof payload.error === "string" ? payload.error : "";
+        setStatusMessage(responseError || "Could not delete this prompt right now.");
+        setStatusIntent("error");
+        return;
+      }
+
+      deletePromptFromStore(prompt.id);
+      setSelectedPrompt((current) => (current?.id === prompt.id ? null : current));
+      if (editingPromptId === prompt.id) {
+        closeSubmitDialog();
+      }
+      setStatusMessage("Prompt deleted.");
+      setStatusIntent("success");
+    } catch {
+      setStatusMessage("Could not delete this prompt right now.");
+      setStatusIntent("error");
+    }
+  }
+
   async function submitPrompt() {
     const form = submitForm;
     if (!form.app.trim() || !form.team.trim() || !form.title.trim() || !form.promptText.trim()) {
@@ -285,20 +441,48 @@ export default function PromptsPage() {
       return;
     }
 
+    const isEditMode = submitMode === "edit" && !!editingPromptId;
+    if (submitMode === "edit" && !editingPromptId) {
+      setStatusMessage("Could not find the prompt to edit.");
+      setStatusIntent("error");
+      return;
+    }
+
+    if (isEditMode) {
+      const current = prompts.find((prompt) => prompt.id === editingPromptId);
+      if (!current || !isPromptOwner(current, currentUser.upn)) {
+        setStatusMessage("Only the prompt owner can edit this prompt.");
+        setStatusIntent("error");
+        return;
+      }
+    }
+
     try {
-      const response = await fetch("/api/prompts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: form.title.trim(),
-          promptText: form.promptText.trim(),
-          createdByUpn: currentUser.upn,
-          createdByName: currentUser.name,
-          app: form.app.trim(),
-          team: form.team.trim(),
-          ...(form.coverImageUrl ? { coverImageUrl: form.coverImageUrl } : {}),
-        }),
-      });
+      const editPromptId = editingPromptId || "";
+      const response = await fetch(
+        isEditMode ? `/api/prompts/${encodeURIComponent(editPromptId)}` : "/api/prompts",
+        {
+          method: isEditMode ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: form.title.trim(),
+            promptText: form.promptText.trim(),
+            app: form.app.trim(),
+            team: form.team.trim(),
+            ...(isEditMode
+              ? { coverImageUrl: form.coverImageUrl || "" }
+              : form.coverImageUrl
+                ? { coverImageUrl: form.coverImageUrl }
+                : {}),
+            ...(!isEditMode
+              ? {
+                  createdByUpn: currentUser.upn,
+                  createdByName: currentUser.name,
+                }
+              : {}),
+          }),
+        }
+      );
 
       const payload = (await response.json().catch(() => null)) as
         | ApiErrorPayload
@@ -316,86 +500,59 @@ export default function PromptsPage() {
         } else if (responseError === "Validation failed") {
           setStatusMessage("Please choose app/department and add title/prompt text, then try again.");
         } else {
-          setStatusMessage("Could not submit prompt right now. Please try again.");
+          setStatusMessage(
+            isEditMode ? "Could not update prompt right now. Please try again." : "Could not submit prompt right now. Please try again."
+          );
         }
         setStatusIntent("error");
         return;
       }
 
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-        setStatusMessage("Could not submit prompt right now. Please try again.");
+        setStatusMessage(
+          isEditMode ? "Could not update prompt right now. Please try again." : "Could not submit prompt right now. Please try again."
+        );
         setStatusIntent("error");
         return;
       }
 
-      const created = payload as PromptRecord;
-      const createdByUpn = (created.createdByUpn || "").trim();
-      const createdByName = (created.createdByName || "").trim();
-      const author = resolvePromptAuthor(created.author, createdByName, createdByUpn);
-      let uploadedAttachmentsCount = 0;
-      let failedAttachmentsCount = 0;
+      const saved = payload as PromptRecord;
+      const savedId = saved.id || editPromptId || uid();
+      const { uploadedCount, failedCount } =
+        savedId && form.attachments.length > 0
+          ? await uploadPendingAttachments(savedId, form.attachments)
+          : { uploadedCount: 0, failedCount: 0 };
 
-      if (created.id && form.attachments.length > 0) {
-        for (const file of form.attachments) {
-          const formData = new FormData();
-          formData.append("file", file);
-          formData.append("uploadedByUpn", currentUser.upn);
-          formData.append("uploadedByName", currentUser.name);
+      const nextPrompt = toLocalPromptRecord(
+        {
+          ...saved,
+          id: savedId,
+        },
+        form
+      );
 
-          try {
-            const uploadResponse = await fetch(`/api/prompts/${encodeURIComponent(created.id)}/attachments`, {
-              method: "POST",
-              body: formData,
-            });
-
-            if (uploadResponse.ok) {
-              uploadedAttachmentsCount += 1;
-            } else {
-              failedAttachmentsCount += 1;
-            }
-          } catch {
-            failedAttachmentsCount += 1;
-          }
-        }
+      if (isEditMode) {
+        updatePromptInStore(nextPrompt);
+      } else {
+        addPrompt(nextPrompt);
       }
 
-      addPrompt({
-        ...created,
-        id: created.id || uid(),
-        title: created.title,
-        text: created.text || form.promptText.trim(),
-        author,
-        createdByUpn,
-        createdByName,
-        app: created.app || form.app.trim(),
-        team: created.team || form.team.trim(),
-        coverImageUrl: created.coverImageUrl || form.coverImageUrl || undefined,
-        usage: typeof created.usage === "number" ? created.usage : 0,
-        votes: typeof created.votes === "number" ? created.votes : 0,
-        votersUpn: Array.isArray(created.votersUpn)
-          ? created.votersUpn
-          : Array.isArray(created.votedByUpns)
-            ? created.votedByUpns
-            : [],
-        votedByUpns: Array.isArray(created.votedByUpns) ? created.votedByUpns : [],
-        tags: Array.isArray(created.tags) ? created.tags : [],
-        attachments: Array.isArray(created.attachments) ? created.attachments : [],
-        createdAt: created.createdAt || new Date().toISOString(),
-        updatedAt: created.updatedAt || new Date().toISOString(),
-      });
-      setSubmitForm(EMPTY_SUBMIT_FORM);
-      setShowSubmit(false);
-      setSortBy("recent");
-      if (form.attachments.length > 0 && failedAttachmentsCount > 0) {
+      closeSubmitDialog();
+      if (!isEditMode) {
+        setSortBy("recent");
+      }
+
+      const actionLabel = isEditMode ? "Prompt updated." : "Prompt submitted.";
+      if (form.attachments.length > 0 && failedCount > 0) {
         setStatusMessage(
-          `Prompt submitted. Uploaded ${uploadedAttachmentsCount}/${form.attachments.length} attachments.`
+          `${actionLabel} Uploaded ${uploadedCount}/${form.attachments.length} attachments.`
         );
         setStatusIntent("error");
-      } else if (uploadedAttachmentsCount > 0) {
-        setStatusMessage(`Prompt submitted with ${uploadedAttachmentsCount} attachment${uploadedAttachmentsCount === 1 ? "" : "s"}.`);
+      } else if (uploadedCount > 0) {
+        setStatusMessage(`${actionLabel} Uploaded ${uploadedCount} attachment${uploadedCount === 1 ? "" : "s"}.`);
         setStatusIntent("success");
       } else {
-        setStatusMessage("Prompt submitted.");
+        setStatusMessage(actionLabel);
         setStatusIntent("success");
       }
     } catch (error: unknown) {
@@ -403,7 +560,9 @@ export default function PromptsPage() {
       if (message.includes("quota") || message.includes("storage")) {
         setStatusMessage("Cover image is too large for local storage. Please choose a smaller image.");
       } else {
-        setStatusMessage("Could not submit prompt right now. Please try again.");
+        setStatusMessage(
+          submitMode === "edit" ? "Could not update prompt right now. Please try again." : "Could not submit prompt right now. Please try again."
+        );
       }
       setStatusIntent("error");
     }
@@ -428,10 +587,7 @@ export default function PromptsPage() {
         onTeamChange={setTeamFilter}
         onSortChange={setSortBy}
         onClear={clearFilters}
-        onSubmitOpen={() => {
-          setSubmitForm(EMPTY_SUBMIT_FORM);
-          setShowSubmit(true);
-        }}
+        onSubmitOpen={openCreatePromptDialog}
       />
 
       <div className="prompt-results-meta" role="status" aria-live="polite">
@@ -449,6 +605,8 @@ export default function PromptsPage() {
             onShare={sharePrompt}
             onDetails={(item) => setSelectedPrompt(item)}
             onUpvote={upvote}
+            onEdit={openEditPromptDialog}
+            onDelete={onDeletePrompt}
           />
         ))}
       </div>
@@ -461,14 +619,20 @@ export default function PromptsPage() {
         }}
         onCopy={copyPrompt}
         onShare={sharePrompt}
+        onEdit={openEditPromptDialog}
+        onDelete={onDeletePrompt}
       />
 
       <PromptSubmitDialog
         open={showSubmit}
+        mode={submitMode}
         values={submitForm}
         onOpenChange={(open) => {
-          setShowSubmit(open);
-          if (!open) setSubmitForm(EMPTY_SUBMIT_FORM);
+          if (!open) {
+            closeSubmitDialog();
+            return;
+          }
+          setShowSubmit(true);
         }}
         onChange={setSubmitForm}
         onSubmit={submitPrompt}

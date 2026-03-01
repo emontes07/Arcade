@@ -91,6 +91,8 @@ type Props = {
   onShare: (prompt: PromptRecord) => void | Promise<void>;
   onDetails: (prompt: PromptRecord) => void;
   onUpvote: (prompt: PromptRecord) => void;
+  onEdit: (prompt: PromptRecord) => void;
+  onDelete: (prompt: PromptRecord) => void | Promise<void>;
 };
 
 function getPromptAuthorLabel(prompt: PromptRecord): string {
@@ -126,6 +128,12 @@ function getPromptImageSrc(prompt: PromptRecord): string {
   return defaultPromptImage;
 }
 
+function isPromptOwner(prompt: PromptRecord, currentUserUpn: string): boolean {
+  const ownerUpn = (prompt.createdByUpn || "").trim().toLowerCase();
+  const viewerUpn = (currentUserUpn || "").trim().toLowerCase();
+  return !!ownerUpn && !!viewerUpn && ownerUpn === viewerUpn;
+}
+
 export default function PromptCard(props: Props) {
   const styles = useStyles();
   const { prompt } = props;
@@ -140,6 +148,7 @@ export default function PromptCard(props: Props) {
     !!currentUpn && voters.some((upn) => upn.trim().toLowerCase() === currentUpn);
   const authorLabel = getPromptAuthorLabel(prompt);
   const imageSrc = getPromptImageSrc(prompt);
+  const canManage = isPromptOwner(prompt, props.currentUserUpn);
 
   return (
     <Card className={styles.card}>
@@ -200,6 +209,16 @@ export default function PromptCard(props: Props) {
         <Button appearance="subtle" onClick={() => props.onDetails(prompt)}>
           Details
         </Button>
+        {canManage && (
+          <Button appearance="secondary" onClick={() => props.onEdit(prompt)}>
+            Edit
+          </Button>
+        )}
+        {canManage && (
+          <Button appearance="secondary" onClick={() => props.onDelete(prompt)}>
+            Delete
+          </Button>
+        )}
       </div>
     </Card>
   );
