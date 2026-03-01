@@ -1,5 +1,4 @@
-import { AgentAttachmentRecord, AgentImageRecord, AgentRecord } from "../models/agent";
-
+import { AgentAttachmentRecord, AgentRecord, AgentSource } from "../models/agent";
 export const AGENTS_DATA_KEY = "adoptionArcade.agents.data.v1";
 
 type StorageLike = {
@@ -38,32 +37,9 @@ function normalizeStringList(items: unknown): string[] {
   return normalized;
 }
 
-function isAgentFileRecord(item: unknown): item is AgentImageRecord {
-  if (!item || typeof item !== "object") return false;
-  const value = item as Partial<AgentImageRecord>;
-
-  return (
-    typeof value.id === "string" &&
-    typeof value.fileName === "string" &&
-    typeof value.contentType === "string" &&
-    typeof value.size === "number" &&
-    typeof value.uploadedAt === "string"
-  );
-}
-
-function normalizeFileRecords(items: unknown): AgentImageRecord[] {
-  if (!Array.isArray(items)) return [];
-
-  return items
-    .filter(isAgentFileRecord)
-    .map((item) => ({
-      id: normalizeText(item.id),
-      fileName: normalizeText(item.fileName),
-      contentType: normalizeText(item.contentType),
-      size: Number.isFinite(item.size) ? Math.max(0, item.size) : 0,
-      uploadedAt: normalizeText(item.uploadedAt) || new Date(0).toISOString(),
-    }))
-    .filter((item) => !!item.id && !!item.fileName);
+function attachmentId(name: string, url: string): string {
+  const seed = `${name}-${url}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  return seed || `${Date.now()}`;
 }
 
 function normalizeAttachmentRecords(items: unknown): AgentAttachmentRecord[] {
@@ -72,55 +48,113 @@ function normalizeAttachmentRecords(items: unknown): AgentAttachmentRecord[] {
   const normalized: AgentAttachmentRecord[] = [];
   for (const item of items) {
     if (!item || typeof item !== "object") continue;
-    const maybe = item as Partial<AgentAttachmentRecord> & { fileName?: string };
+
+    const maybe = item as Partial<AgentAttachmentRecord> & {
+      fileName?: string;
+      uploadedByUPN?: string;
+    };
+
     const name = normalizeText(maybe.name) || normalizeText(maybe.fileName);
-    const contentType = normalizeText(maybe.contentType);
+    const contentType = normalizeText(maybe.contentType) || "application/octet-stream";
     const url = normalizeText(maybe.url);
+    const id = normalizeText(maybe.id) || attachmentId(name, url);
     if (!name || !url) continue;
-    normalized.push({ name, contentType, url });
+
+    const size = Number.isFinite(maybe.size) ? Math.max(0, Number(maybe.size)) : undefined;
+    const uploadedAt = normalizeText(maybe.uploadedAt) || new Date(0).toISOString();
+    const uploadedByUpn = normalizeText(maybe.uploadedByUpn || maybe.uploadedByUPN);
+    const uploadedByName = normalizeText(maybe.uploadedByName);
+
+    normalized.push({
+      id,
+      name,
+      contentType,
+      url,
+      size,
+      uploadedAt,
+      uploadedByUpn,
+      uploadedByName,
+    });
   }
 
   return normalized;
 }
 
-function normalizeSource(value: unknown): "curated" | "community" {
-  return value === "curated" ? "curated" : "community";
+function resolveAuthor(rawAuthor: string, createdByName: string, createdByUpn: string): string {
+  const candidates = [rawAuthor, createdByName, createdByUpn]
+    .map((value) => value.trim())
+    .filter(Boolean);
+
+  return candidates[0] || "Unknown";
+}
+
+function normalizeSource(source: unknown, createdByUpn: string): AgentSource {
+  if (source === "official" || source === "community") {
+    return source;
+  }
+  if (source === "Official") return "official";
+  if (source === "Community") return "community";
+
+  const normalizedUpn = createdByUpn.toLowerCase();
+  if (normalizedUpn.includes("curated@") || normalizedUpn.endsWith("@seed.local")) {
+    return "official";
+  }
+
+  return createdByUpn ? "community" : "official";
+}
+
+function normalizeDepartment(department: unknown, author: string, source: AgentSource): string {
+  const normalized = normalizeText(department);
+  if (normalized) return normalized;
+  if (author) return author;
+  return source === "community" ? "Community shared" : "General";
 }
 
 function withDefaults(item: unknown): AgentRecord | null {
   if (!item || typeof item !== "object") return null;
 
-  const maybe = item as Partial<AgentRecord> & { description?: string };
+  const maybe = item as Partial<AgentRecord> & {
+    shortDescription?: string;
+    short?: string;
+    description?: string;
+  };
 
   const id = normalizeText(maybe.id);
   const name = normalizeText(maybe.name);
-  const short = normalizeText(maybe.short) || normalizeText(maybe.description);
-  const createdByUpn = normalizeText(maybe.createdByUpn);
-  const createdByName = normalizeText(maybe.createdByName);
-  const author =
-    normalizeText(maybe.author) ||
-    createdByName ||
-    createdByUpn ||
-    "Unknown";
+  // Backward compatibility for legacy records that used `short` or `description`.
+  const short = normalizeText(maybe.short) || normalizeText(maybe.shortDescription) || normalizeText(maybe.description);
+  if (!id || !name || !short) return null;
+  const longDescription = normalizeText(maybe.longDescription) || undefined;
+  const iconUrl = normalizeText((maybe as { iconUrl?: unknown }).iconUrl) || undefined;
 
+  const rawCreatedByUpn = normalizeText(maybe.createdByUpn);
+  const rawCreatedByName = normalizeText(maybe.createdByName);
+  const source = normalizeSource((maybe as { source?: unknown }).source, rawCreatedByUpn);
+  const author =
+    source === "community"
+      ? "Community shared"
+      : resolveAuthor(normalizeText(maybe.author), rawCreatedByName, rawCreatedByUpn);
+  const department = normalizeDepartment((maybe as { department?: unknown }).department, author, source);
   const createdAt = normalizeText(maybe.createdAt) || new Date(0).toISOString();
   const updatedAt = normalizeText(maybe.updatedAt) || createdAt;
-
-  if (!id || !name || !short) return null;
+  const createdByUpn = rawCreatedByUpn || undefined;
+  const createdByName = rawCreatedByName || undefined;
 
   return {
     id,
     name,
     short,
+    longDescription,
+    iconUrl,
     author,
+    department,
+    source,
     agentUrl: normalizeText(maybe.agentUrl),
     screenshots: normalizeStringList(maybe.screenshots),
     prompts: normalizeStringList(maybe.prompts),
     requirements: normalizeStringList(maybe.requirements),
     tags: normalizeStringList(maybe.tags),
-    images: normalizeFileRecords(maybe.images),
     attachments: normalizeAttachmentRecords(maybe.attachments),
-    source: normalizeSource(maybe.source),
     createdByUpn,
     createdByName,
     createdAt,
@@ -132,7 +166,9 @@ function readAll(): AgentRecord[] {
   const storage = getStorage();
 
   if (!storage) {
-    return memoryAgents.map((item) => withDefaults(item)).filter((item): item is AgentRecord => !!item);
+    return memoryAgents
+      .map((item) => withDefaults(item))
+      .filter((item): item is AgentRecord => !!item);
   }
 
   try {
@@ -141,7 +177,9 @@ function readAll(): AgentRecord[] {
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
 
-    return parsed.map((item) => withDefaults(item)).filter((item): item is AgentRecord => !!item);
+    return parsed
+      .map((item) => withDefaults(item))
+      .filter((item): item is AgentRecord => !!item);
   } catch {
     return [];
   }
@@ -153,7 +191,6 @@ function writeAll(items: AgentRecord[]) {
     .filter((item): item is AgentRecord => !!item);
 
   const storage = getStorage();
-
   if (!storage) {
     memoryAgents.splice(0, memoryAgents.length, ...normalized);
     return;
@@ -183,10 +220,14 @@ export function getAllAgents(): AgentRecord[] {
 
 export function addAgent(record: AgentRecord): AgentRecord {
   const now = new Date().toISOString();
+  const createdByName = normalizeText(record.createdByName);
+  const createdByUpn = normalizeText(record.createdByUpn);
   const normalized = withDefaults({
     ...record,
     updatedAt: now,
     source: record.source || "community",
+    department: normalizeDepartment(record.department, record.author || "", "community"),
+    author: resolveAuthor(record.author || "", createdByName, createdByUpn),
   });
 
   if (!normalized) {
@@ -199,17 +240,56 @@ export function addAgent(record: AgentRecord): AgentRecord {
   return normalized;
 }
 
+export function updateAgent(agentId: string, patch: Partial<AgentRecord>): AgentRecord | null {
+  const now = new Date().toISOString();
+  let updatedRecord: AgentRecord | null = null;
+
+  const next = readAll().map((record) => {
+    if (record.id !== agentId) return record;
+
+    const merged = withDefaults({
+      ...record,
+      ...patch,
+      updatedAt: now,
+      source: patch.source || record.source,
+      department: normalizeDepartment(patch.department, patch.author || record.author, patch.source || record.source),
+      author: resolveAuthor(
+        normalizeText(patch.author) || record.author,
+        normalizeText(patch.createdByName) || normalizeText(record.createdByName),
+        normalizeText(patch.createdByUpn) || normalizeText(record.createdByUpn)
+      ),
+    });
+
+    if (!merged) return record;
+    updatedRecord = merged;
+    return merged;
+  });
+
+  if (!updatedRecord) return null;
+
+  writeAll(sortByRecency(next));
+  notify();
+  return updatedRecord;
+}
+
+export function removeAgent(agentId: string): boolean {
+  const current = readAll();
+  const next = current.filter((record) => record.id !== agentId);
+  if (next.length === current.length) {
+    return false;
+  }
+
+  writeAll(sortByRecency(next));
+  notify();
+  return true;
+}
+
 export function seedAgentsIfEmpty(seedAgents: AgentRecord[]) {
   const current = readAll();
   if (current.length > 0) return;
 
   const normalizedSeed = seedAgents
-    .map((item) =>
-      withDefaults({
-        ...item,
-        source: item.source || "curated",
-      })
-    )
+    .map((item) => withDefaults(item))
     .filter((item): item is AgentRecord => !!item);
 
   writeAll(sortByRecency(normalizedSeed));

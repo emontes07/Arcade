@@ -6,64 +6,107 @@ import {
   CardFooter,
   CardHeader,
   Divider,
+  Dropdown,
   Field,
   Input,
   MessageBar,
   MessageBarBody,
+  Option,
+  Select,
   Text,
   Textarea,
   Title1,
   makeStyles,
 } from "@fluentui/react-components";
-import { addAgent } from "../data/agentsStore";
+import { AGENT_CATALOG } from "../data/appCatalog";
+import { addAgent, updateAgent } from "../data/agentsStore";
+import { normalizeTag } from "../data/tagNormalization";
 import { useCurrentUser } from "../hooks/useCurrentUser";
-import { AgentAttachmentRecord, AgentImageRecord, AgentRecord } from "../models/agent";
+import { AgentAttachmentRecord, AgentRecord } from "../models/agent";
 
-type RequiredFieldKey = "name" | "short" | "author" | "agentUrl";
+type RequiredFieldKey = "name" | "short" | "agentUrl" | "tags";
+export type SubmitAgentMode = "create" | "edit";
 
-type PendingAttachment = {
+export type SubmitAgentPageProps = {
+  mode?: SubmitAgentMode;
+  initialAgent?: AgentRecord | null;
+  embedded?: boolean;
+  onSaved?: (agent: AgentRecord, mode: SubmitAgentMode) => void;
+  onCancel?: () => void;
+};
+
+type PendingFile = {
   id: string;
   name: string;
   contentType: string;
   size: number;
   url: string;
+  uploadedAt?: string;
+  uploadedByUpn?: string;
+  uploadedByName?: string;
 };
 
 type FormState = {
   name: string;
   short: string;
-  author: string;
+  longDescription: string;
+  department: string;
   agentUrl: string;
-  tagsText: string;
+  tags: string[];
+  customTagText: string;
   requirementsText: string;
   promptsText: string;
-  screenshotsText: string;
-  attachments: PendingAttachment[];
+  iconFile: PendingFile | null;
+  screenshotFiles: PendingFile[];
+  attachments: PendingFile[];
 };
 
+const DEPARTMENT_OPTIONS = [
+  "Community shared",
+  "IT",
+  "HR",
+  "Sales",
+  "Marketing",
+  "Finance",
+  "Operations",
+  "Customer Service",
+  "Other",
+] as const;
+
 const useStyles = makeStyles({
-  wrap: { display: "grid", gap: "16px" },
+  wrap: {
+    display: "grid",
+    gap: "16px",
+  },
   formGrid: {
     display: "grid",
     gridTemplateColumns: "1fr 1fr",
     gap: "12px 16px",
+    "@media (max-width: 860px)": {
+      gridTemplateColumns: "1fr",
+    },
   },
-  full: { gridColumn: "1 / -1" },
-  attachments: {
+  full: {
+    gridColumn: "1 / -1",
+  },
+  helperText: {
+    color: "#5b5b66",
+  },
+  fileSection: {
     display: "grid",
     gap: "8px",
   },
-  attachmentsInput: {
+  hiddenInput: {
     display: "none",
   },
-  attachmentsList: {
+  filesList: {
     listStyle: "none",
     margin: 0,
     padding: 0,
     display: "grid",
     gap: "6px",
   },
-  attachmentItem: {
+  fileItem: {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
@@ -73,7 +116,7 @@ const useStyles = makeStyles({
     border: "1px solid rgba(0, 0, 0, 0.08)",
     backgroundColor: "#f8fafc",
   },
-  attachmentMeta: {
+  fileMeta: {
     display: "grid",
     gap: "2px",
     minWidth: 0,
@@ -81,10 +124,48 @@ const useStyles = makeStyles({
   status: {
     width: "min(420px, calc(100vw - 28px))",
   },
+  tagsField: {
+    display: "grid",
+    gap: "8px",
+  },
+  tagsCustomRow: {
+    display: "flex",
+    gap: "8px",
+    alignItems: "center",
+    flexWrap: "wrap",
+  },
+  tagChips: {
+    display: "flex",
+    gap: "8px",
+    flexWrap: "wrap",
+  },
+  tagChip: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "6px",
+    padding: "4px 8px",
+    borderRadius: "999px",
+    backgroundColor: "#eaf3ff",
+    color: "#0f6cbd",
+    fontSize: "12px",
+  },
+  removeTagButton: {
+    minWidth: "auto",
+    padding: "0 2px",
+    lineHeight: 1,
+  },
 });
 
 function uid() {
-  return crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+  return crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+}
+
+function normalizeDisplayName(name: string, upn: string): string {
+  const trimmed = (name || "").trim();
+  if (trimmed && trimmed.toLowerCase() !== "unknown") {
+    return trimmed;
+  }
+  return (upn || "").trim() || "unknown@unknown";
 }
 
 function splitLines(value: string): string[] {
@@ -94,19 +175,30 @@ function splitLines(value: string): string[] {
     .filter(Boolean);
 }
 
-function splitCommaValues(value: string): string[] {
-  const seen = new Set<string>();
-  const tags: string[] = [];
+function normalizeText(value: string): string {
+  return (value || "").trim().replace(/\s+/g, " ");
+}
 
-  for (const raw of value.split(",")) {
-    const tag = raw.trim();
-    const key = tag.toLowerCase();
-    if (!tag || seen.has(key)) continue;
+function dedupeTagsCaseInsensitive(tags: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  for (const tag of tags) {
+    const normalized = normalizeText(tag);
+    if (!normalized) continue;
+    const key = normalized.toLowerCase();
+    if (seen.has(key)) continue;
     seen.add(key);
-    tags.push(tag);
+    result.push(normalized);
   }
 
-  return tags;
+  return result;
+}
+
+// Use curated catalog tags as suggestions so submission follows existing taxonomy.
+function deriveSuggestedTags(): string[] {
+  const tags = AGENT_CATALOG.flatMap((agent) => agent.tags || []);
+  return dedupeTagsCaseInsensitive(tags).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
 }
 
 function isHttpsUrl(value: string): boolean {
@@ -125,65 +217,160 @@ function formatBytes(size: number): string {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function isAllowedAttachment(file: File): boolean {
-  const lowerName = file.name.toLowerCase();
-  return (
-    lowerName.endsWith(".png") ||
-    lowerName.endsWith(".jpg") ||
-    lowerName.endsWith(".jpeg") ||
-    lowerName.endsWith(".pdf")
-  );
+function isImageFile(file: File): boolean {
+  return (file.type || "").toLowerCase().startsWith("image/");
 }
 
-function defaultAuthorFromUser(name: string): string {
-  const normalized = (name || "").trim();
-  if (!normalized || normalized.toLowerCase() === "unknown") return "";
-  return normalized;
+function isAllowedAttachment(file: File): boolean {
+  const mime = (file.type || "").toLowerCase();
+  if (mime.startsWith("image/")) return true;
+  return file.name.toLowerCase().endsWith(".pdf");
+}
+
+function guessContentTypeFromName(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".gif")) return "image/gif";
+  if (lower.endsWith(".pdf")) return "application/pdf";
+  return "application/octet-stream";
+}
+
+function filenameFromUrl(url: string, fallback: string): string {
+  const trimmed = (url || "").trim();
+  if (!trimmed) return fallback;
+  try {
+    const parsed = new URL(trimmed);
+    const last = parsed.pathname.split("/").filter(Boolean).pop();
+    return last || fallback;
+  } catch {
+    const last = trimmed.split("/").filter(Boolean).pop();
+    return last || fallback;
+  }
+}
+
+function isBlobUrl(url: string): boolean {
+  return (url || "").startsWith("blob:");
+}
+
+function toPendingFromUrl(url: string, fallbackName: string, index: number): PendingFile {
+  const name = filenameFromUrl(url, fallbackName);
+  return {
+    id: `existing-${index}-${name}`,
+    name,
+    contentType: guessContentTypeFromName(name),
+    size: 0,
+    url,
+  };
 }
 
 const EMPTY_FORM: FormState = {
   name: "",
   short: "",
-  author: "",
+  longDescription: "",
+  department: "Community shared",
   agentUrl: "",
-  tagsText: "",
+  tags: [],
+  customTagText: "",
   requirementsText: "",
   promptsText: "",
-  screenshotsText: "",
+  iconFile: null,
+  screenshotFiles: [],
   attachments: [],
 };
 
-export default function SubmitAgentPage() {
+function toFormState(agent: AgentRecord | null | undefined): FormState {
+  if (!agent) return EMPTY_FORM;
+
+  const iconFile = agent.iconUrl
+    ? toPendingFromUrl(agent.iconUrl, `${agent.name || "agent"}-icon`, 0)
+    : null;
+
+  const screenshotFiles = (agent.screenshots || []).map((url, index) =>
+    toPendingFromUrl(url, `${agent.name || "agent"}-screenshot-${index + 1}`, index)
+  );
+
+  const attachments = (agent.attachments || []).map((attachment, index) => ({
+    id: attachment.id || `existing-attachment-${index}`,
+    name: attachment.name,
+    contentType: attachment.contentType || "application/octet-stream",
+    size: Number.isFinite(attachment.size) ? Number(attachment.size) : 0,
+    url: attachment.url,
+    uploadedAt: attachment.uploadedAt,
+    uploadedByUpn: attachment.uploadedByUpn,
+    uploadedByName: attachment.uploadedByName,
+  }));
+
+  return {
+    name: agent.name || "",
+    short: agent.short || "",
+    longDescription: agent.longDescription || "",
+    department: agent.department || "Community shared",
+    agentUrl: agent.agentUrl || "",
+    tags: dedupeTagsCaseInsensitive(agent.tags || []),
+    customTagText: "",
+    requirementsText: (agent.requirements || []).join("\n"),
+    promptsText: (agent.prompts || []).join("\n"),
+    iconFile,
+    screenshotFiles,
+    attachments,
+  };
+}
+
+export default function SubmitAgentPage({
+  mode = "create",
+  initialAgent = null,
+  embedded = false,
+  onSaved,
+  onCancel,
+}: SubmitAgentPageProps) {
   const styles = useStyles();
   const currentUser = useCurrentUser();
-  const fileInputRef = React.useRef<HTMLInputElement>(null);
 
-  const [form, setForm] = React.useState<FormState>(EMPTY_FORM);
+  const iconInputRef = React.useRef<HTMLInputElement>(null);
+  const screenshotInputRef = React.useRef<HTMLInputElement>(null);
+  const attachmentsInputRef = React.useRef<HTMLInputElement>(null);
+
+  const [form, setForm] = React.useState<FormState>(toFormState(mode === "edit" ? initialAgent : null));
   const [showErrors, setShowErrors] = React.useState(false);
   const [touched, setTouched] = React.useState<Record<RequiredFieldKey, boolean>>({
     name: false,
     short: false,
-    author: false,
     agentUrl: false,
+    tags: false,
   });
   const [statusMessage, setStatusMessage] = React.useState<string | null>(null);
   const [statusIntent, setStatusIntent] = React.useState<"success" | "error">("success");
 
+  const suggestedTags = React.useMemo(() => deriveSuggestedTags(), []);
+  const selectableTags = React.useMemo(
+    () => dedupeTagsCaseInsensitive([...suggestedTags, ...form.tags]),
+    [form.tags, suggestedTags]
+  );
+
+  React.useEffect(() => {
+    if (mode === "edit") {
+      setForm(toFormState(initialAgent));
+      setShowErrors(false);
+      setTouched({ name: false, short: false, agentUrl: false, tags: false });
+      setStatusMessage(null);
+    } else if (!embedded) {
+      setForm(EMPTY_FORM);
+    }
+  }, [mode, initialAgent, embedded]);
+
   React.useEffect(() => {
     if (!statusMessage) return;
-    const timeoutId = window.setTimeout(() => setStatusMessage(null), 2600);
+    const timeoutId = window.setTimeout(() => setStatusMessage(null), 2800);
     return () => window.clearTimeout(timeoutId);
   }, [statusMessage]);
 
-  React.useEffect(() => {
-    const defaultAuthor = defaultAuthorFromUser(currentUser.name);
-    if (!defaultAuthor) return;
-
-    setForm((current) => {
-      if (current.author.trim()) return current;
-      return { ...current, author: defaultAuthor };
-    });
-  }, [currentUser.name]);
+  function revokeObjectUrl(url: string) {
+    if (isBlobUrl(url)) {
+      URL.revokeObjectURL(url);
+    }
+  }
 
   function setField<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -197,31 +384,119 @@ export default function SubmitAgentPage() {
     return showErrors || touched[field];
   }
 
+  function setTags(nextTags: string[]) {
+    setField("tags", dedupeTagsCaseInsensitive(nextTags));
+    touch("tags");
+  }
+
+  function addCustomTag() {
+    const custom = normalizeTag(form.customTagText);
+    if (!custom) {
+      touch("tags");
+      return;
+    }
+
+    setTags([...form.tags, custom]);
+    setField("customTagText", "");
+  }
+
+  function toPendingFiles(files: File[]): PendingFile[] {
+    return files.map((file) => {
+      const objectUrl = URL.createObjectURL(file);
+      return {
+        id: uid(),
+        name: file.name,
+        contentType: file.type || "application/octet-stream",
+        size: file.size,
+        url: objectUrl,
+      };
+    });
+  }
+
+  function onSelectIconFile(event: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (files.length === 0) return;
+
+    const [first] = files;
+    if (!first || !isImageFile(first)) {
+      setStatusIntent("error");
+      setStatusMessage("Only image files are supported for the icon.");
+      return;
+    }
+
+    const [pending] = toPendingFiles([first]);
+    if (form.iconFile) {
+      revokeObjectUrl(form.iconFile.url);
+    }
+    setField("iconFile", pending);
+  }
+
+  function onSelectScreenshotFiles(event: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (files.length === 0) return;
+
+    const valid = files.filter(isImageFile);
+    if (valid.length === 0) {
+      setStatusIntent("error");
+      setStatusMessage("Only image files are supported for screenshots.");
+      return;
+    }
+
+    const pending = toPendingFiles(valid);
+    setField("screenshotFiles", [...form.screenshotFiles, ...pending]);
+
+    const skipped = files.length - valid.length;
+    if (skipped > 0) {
+      setStatusIntent("success");
+      setStatusMessage(`Added ${pending.length} screenshot(s). Skipped ${skipped} unsupported file(s).`);
+    }
+  }
+
   function onSelectAttachments(event: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? []);
     event.target.value = "";
     if (files.length === 0) return;
 
-    const next = files
-      .filter(isAllowedAttachment)
-      .map((file) => ({
-        id: uid(),
-        name: file.name,
-        contentType: file.type || "application/octet-stream",
-        size: file.size,
-        url: URL.createObjectURL(file),
-      }));
-
-    if (next.length === 0) {
-      setStatusMessage("Only .png, .jpg, .jpeg, and .pdf files are supported.");
+    const valid = files.filter(isAllowedAttachment);
+    if (valid.length === 0) {
       setStatusIntent("error");
+      setStatusMessage("Only image and PDF files are supported for attachments.");
       return;
     }
 
-    setField("attachments", [...form.attachments, ...next]);
+    const pending = toPendingFiles(valid);
+    setField("attachments", [...form.attachments, ...pending]);
+
+    const skipped = files.length - valid.length;
+    if (skipped > 0) {
+      setStatusIntent("success");
+      setStatusMessage(`Added ${pending.length} attachment(s). Skipped ${skipped} unsupported file(s).`);
+    }
+  }
+
+  function removeIcon() {
+    if (form.iconFile) {
+      revokeObjectUrl(form.iconFile.url);
+    }
+    setField("iconFile", null);
+  }
+
+  function removeScreenshotAt(index: number) {
+    const item = form.screenshotFiles[index];
+    if (!item) return;
+    revokeObjectUrl(item.url);
+    setField(
+      "screenshotFiles",
+      form.screenshotFiles.filter((_, current) => current !== index)
+    );
   }
 
   function removeAttachmentAt(index: number) {
+    const item = form.attachments[index];
+    if (!item) return;
+    revokeObjectUrl(item.url);
     setField(
       "attachments",
       form.attachments.filter((_, current) => current !== index)
@@ -231,88 +506,119 @@ export default function SubmitAgentPage() {
   const errors = {
     name: !form.name.trim() ? "Agent Name is required" : "",
     short: !form.short.trim() ? "Short Description is required" : "",
-    author: !form.author.trim() ? "Owner/Author is required" : "",
     agentUrl: !form.agentUrl.trim()
       ? "Agent URL is required"
       : !isHttpsUrl(form.agentUrl.trim())
         ? "Agent URL must be a valid https URL"
         : "",
+    tags: form.tags.length === 0 ? "At least one tag is required." : "",
   };
 
   const hasErrors = Object.values(errors).some(Boolean);
 
+  function clearTransientUrls() {
+    if (form.iconFile) {
+      revokeObjectUrl(form.iconFile.url);
+    }
+    form.screenshotFiles.forEach((file) => revokeObjectUrl(file.url));
+    form.attachments.forEach((file) => revokeObjectUrl(file.url));
+  }
+
   function resetForm() {
-    setForm({
-      ...EMPTY_FORM,
-      author: defaultAuthorFromUser(currentUser.name),
-    });
+    clearTransientUrls();
+    setForm(mode === "edit" ? toFormState(initialAgent) : EMPTY_FORM);
     setShowErrors(false);
-    setTouched({ name: false, short: false, author: false, agentUrl: false });
+    setTouched({ name: false, short: false, agentUrl: false, tags: false });
   }
 
   function submitAgent() {
     setShowErrors(true);
     if (hasErrors) {
-      setStatusMessage("Please fix validation errors and try again.");
       setStatusIntent("error");
+      setStatusMessage("Please fix validation errors and try again.");
       return;
     }
 
     const now = new Date().toISOString();
-    const tags = splitCommaValues(form.tagsText);
-    const requirements = splitLines(form.requirementsText);
-    const prompts = splitLines(form.promptsText);
-    const screenshots = splitLines(form.screenshotsText);
+    const createdByUpn = (currentUser.upn || "").trim() || "unknown@unknown";
+    const createdByName = normalizeDisplayName(currentUser.name, createdByUpn);
+    const base = mode === "edit" ? initialAgent : null;
+    const source = base?.source || "community";
+
+    const screenshots = Array.from(new Set(form.screenshotFiles.map((item) => item.url)));
+    const iconUrl = form.iconFile?.url || undefined;
 
     const attachments: AgentAttachmentRecord[] = form.attachments.map((file) => ({
+      id: file.id,
       name: file.name,
       contentType: file.contentType,
       url: file.url,
+      size: file.size > 0 ? file.size : undefined,
+      uploadedAt: file.uploadedAt || now,
+      uploadedByUpn: file.uploadedByUpn || createdByUpn,
+      uploadedByName: file.uploadedByName || createdByName,
     }));
 
-    const images: AgentImageRecord[] = form.attachments
-      .filter((item) => (item.contentType || "").toLowerCase().startsWith("image/"))
-      .map((item) => ({
-        id: item.id,
-        fileName: item.name,
-        contentType: item.contentType,
-        size: item.size,
-        uploadedAt: now,
-      }));
-
     const record: AgentRecord = {
-      id: uid(),
+      id: base?.id || uid(),
       name: form.name.trim(),
       short: form.short.trim(),
-      author: form.author.trim(),
-      agentUrl: form.agentUrl.trim(),
+      longDescription: form.longDescription.trim() || undefined,
+      iconUrl,
       screenshots,
-      prompts,
-      requirements,
-      tags,
-      images,
+      prompts: splitLines(form.promptsText),
+      author: source === "community" ? "Community shared" : (base?.author || createdByName || createdByUpn),
+      department: form.department.trim() || "Community shared",
+      source,
+      requirements: splitLines(form.requirementsText),
+      tags: dedupeTagsCaseInsensitive(form.tags),
+      agentUrl: form.agentUrl.trim(),
       attachments,
-      source: "community",
-      createdByUpn: currentUser.upn,
-      createdByName: currentUser.name,
-      createdAt: now,
+      createdByUpn: base?.createdByUpn || createdByUpn,
+      createdByName: base?.createdByName || createdByName,
+      createdAt: base?.createdAt || now,
       updatedAt: now,
     };
 
-    addAgent(record);
-    resetForm();
-    setStatusMessage("Agent submitted.");
+    let saved: AgentRecord | null = null;
+
+    if (mode === "edit" && base) {
+      saved = updateAgent(base.id, record);
+      if (!saved) {
+        setStatusIntent("error");
+        setStatusMessage("Could not save agent changes right now.");
+        return;
+      }
+    } else {
+      saved = addAgent(record);
+    }
+
     setStatusIntent("success");
+    setStatusMessage(mode === "edit" ? "Agent updated." : "Agent submitted.");
+    setShowErrors(false);
+    setTouched({ name: false, short: false, agentUrl: false, tags: false });
+
+    if (mode === "create") {
+      setForm(EMPTY_FORM);
+    }
+
+    if (saved && onSaved) {
+      onSaved(saved, mode);
+    }
   }
+
+  const submitLabel = mode === "edit" ? "Save Changes" : "Submit Agent";
 
   return (
     <div className={styles.wrap}>
-      <div style={{ display: "grid", gap: 6 }}>
-        <Title1 style={{ display: "block", marginBottom: 6 }}>Submit Agent</Title1>
-        <Body1 style={{ display: "block", marginBottom: 0 }}>
-          Submit a new agent so others can discover and reuse it.
-        </Body1>
-      </div>
+      {!embedded && (
+        <div style={{ display: "grid", gap: 6 }}>
+          <Title1 style={{ display: "block", marginBottom: 6 }}>Submit Agent</Title1>
+          <Body1 style={{ display: "block", marginBottom: 0 }}>
+            Submit a new agent so others can discover and reuse it.
+          </Body1>
+        </div>
+      )}
 
       <Card>
         <CardHeader />
@@ -320,11 +626,7 @@ export default function SubmitAgentPage() {
 
         <div style={{ padding: 16 }}>
           <div className={styles.formGrid}>
-            <Field
-              label="Agent Name"
-              required
-              validationMessage={shouldShow("name") ? errors.name : ""}
-            >
+            <Field label="Agent Name" required validationMessage={shouldShow("name") ? errors.name : ""}>
               <Input
                 value={form.name}
                 onChange={(_, data) => {
@@ -333,22 +635,6 @@ export default function SubmitAgentPage() {
                 }}
                 onBlur={() => touch("name")}
                 placeholder="Enter agent name"
-              />
-            </Field>
-
-            <Field
-              label="Owner/Author"
-              required
-              validationMessage={shouldShow("author") ? errors.author : ""}
-            >
-              <Input
-                value={form.author}
-                onChange={(_, data) => {
-                  setField("author", data.value);
-                  touch("author");
-                }}
-                onBlur={() => touch("author")}
-                placeholder="Enter owner/author"
               />
             </Field>
 
@@ -366,7 +652,20 @@ export default function SubmitAgentPage() {
                 }}
                 onBlur={() => touch("short")}
                 resize="vertical"
+                maxLength={140}
                 placeholder="Describe what this agent does"
+              />
+              <Text size={200} className={styles.helperText}>
+                Max 140 characters ({form.short.length}/140).
+              </Text>
+            </Field>
+
+            <Field className={styles.full} label="Long Description (optional)">
+              <Textarea
+                value={form.longDescription}
+                onChange={(_, data) => setField("longDescription", data.value)}
+                resize="vertical"
+                placeholder="Add richer context, usage guidance, and examples."
               />
             </Field>
 
@@ -387,12 +686,80 @@ export default function SubmitAgentPage() {
               />
             </Field>
 
-            <Field className={styles.full} label="Tags (comma-separated)">
-              <Input
-                value={form.tagsText}
-                onChange={(_, data) => setField("tagsText", data.value)}
-                placeholder="sales, automation, support"
-              />
+            <Field label="Department">
+              <Select
+                value={form.department}
+                onChange={(event) => setField("department", event.target.value)}
+              >
+                {DEPARTMENT_OPTIONS.map((department) => (
+                  <option key={department} value={department}>
+                    {department}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+
+            <Field className={styles.full} label="Attribution">
+              <Text className={styles.helperText} size={200}>
+                Saved by {normalizeDisplayName(currentUser.name, currentUser.upn)}.
+              </Text>
+            </Field>
+
+            <Field
+              className={styles.full}
+              label="Tags"
+              required
+              validationMessage={shouldShow("tags") ? errors.tags : ""}
+            >
+              <div className={styles.tagsField}>
+                <Dropdown
+                  multiselect
+                  selectedOptions={form.tags}
+                  placeholder="Select one or more tags"
+                  onOptionSelect={(_, data) => setTags((data.selectedOptions || []) as string[])}
+                  onBlur={() => touch("tags")}
+                >
+                  {selectableTags.map((tag) => (
+                    <Option key={tag} value={tag}>
+                      {tag}
+                    </Option>
+                  ))}
+                </Dropdown>
+
+                <div className={styles.tagsCustomRow}>
+                  <Input
+                    value={form.customTagText}
+                    onChange={(_, data) => setField("customTagText", data.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        addCustomTag();
+                      }
+                    }}
+                    placeholder="Add custom tag"
+                  />
+                  <Button appearance="secondary" onClick={addCustomTag}>
+                    Add tag
+                  </Button>
+                </div>
+
+                <div className={styles.tagChips}>
+                  {form.tags.map((tag) => (
+                    <span key={tag} className={styles.tagChip}>
+                      {tag}
+                      <Button
+                        className={styles.removeTagButton}
+                        appearance="transparent"
+                        size="small"
+                        onClick={() => setTags(form.tags.filter((item) => item !== tag))}
+                        aria-label={`Remove ${tag}`}
+                      >
+                        x
+                      </Button>
+                    </span>
+                  ))}
+                </div>
+              </div>
             </Field>
 
             <Field className={styles.full} label="Requirements (one per line)">
@@ -413,37 +780,101 @@ export default function SubmitAgentPage() {
               />
             </Field>
 
-            <Field className={styles.full} label="Screenshots (image URLs, one per line)">
-              <Textarea
-                value={form.screenshotsText}
-                onChange={(_, data) => setField("screenshotsText", data.value)}
-                resize="vertical"
-                placeholder="https://.../screenshot-1.jpg&#10;https://.../screenshot-2.jpg"
-              />
+            <Field className={styles.full} label="Agent icon (recommended)">
+              <div className={styles.fileSection}>
+                <input
+                  ref={iconInputRef}
+                  type="file"
+                  accept="image/*"
+                  className={styles.hiddenInput}
+                  onChange={onSelectIconFile}
+                />
+
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <Button appearance="secondary" onClick={() => iconInputRef.current?.click()}>
+                    Choose icon
+                  </Button>
+                  {form.iconFile && (
+                    <Button appearance="subtle" onClick={removeIcon}>
+                      Remove icon
+                    </Button>
+                  )}
+                </div>
+
+                {form.iconFile ? (
+                  <div className={styles.fileItem}>
+                    <div className={styles.fileMeta}>
+                      <Text block weight="semibold">
+                        {form.iconFile.name}
+                      </Text>
+                      <Text size={100}>{formatBytes(form.iconFile.size)}</Text>
+                    </div>
+                  </div>
+                ) : (
+                  <Text size={200}>No icon selected.</Text>
+                )}
+              </div>
+            </Field>
+
+            <Field className={styles.full} label="Agent screenshots (optional)">
+              <div className={styles.fileSection}>
+                <input
+                  ref={screenshotInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className={styles.hiddenInput}
+                  onChange={onSelectScreenshotFiles}
+                />
+
+                <Button appearance="secondary" onClick={() => screenshotInputRef.current?.click()}>
+                  Add screenshot files
+                </Button>
+
+                {form.screenshotFiles.length === 0 ? (
+                  <Text size={200}>No screenshot files selected.</Text>
+                ) : (
+                  <ul className={styles.filesList}>
+                    {form.screenshotFiles.map((file, index) => (
+                      <li key={file.id} className={styles.fileItem}>
+                        <div className={styles.fileMeta}>
+                          <Text block weight="semibold">
+                            {file.name}
+                          </Text>
+                          <Text size={100}>{formatBytes(file.size)}</Text>
+                        </div>
+                        <Button appearance="subtle" size="small" onClick={() => removeScreenshotAt(index)}>
+                          Remove
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </Field>
 
             <Field className={styles.full} label="Attachments (images/PDF)">
-              <div className={styles.attachments}>
+              <div className={styles.fileSection}>
                 <input
-                  ref={fileInputRef}
+                  ref={attachmentsInputRef}
                   type="file"
-                  accept=".png,.jpg,.jpeg,.pdf"
+                  accept=".png,.jpg,.jpeg,.webp,.gif,.pdf"
                   multiple
-                  className={styles.attachmentsInput}
+                  className={styles.hiddenInput}
                   onChange={onSelectAttachments}
                 />
 
-                <Button appearance="secondary" onClick={() => fileInputRef.current?.click()}>
+                <Button appearance="secondary" onClick={() => attachmentsInputRef.current?.click()}>
                   Add files
                 </Button>
 
                 {form.attachments.length === 0 ? (
                   <Text size={200}>No attachments selected.</Text>
                 ) : (
-                  <ul className={styles.attachmentsList}>
+                  <ul className={styles.filesList}>
                     {form.attachments.map((file, index) => (
-                      <li key={`${file.id}-${index}`} className={styles.attachmentItem}>
-                        <div className={styles.attachmentMeta}>
+                      <li key={file.id} className={styles.fileItem}>
+                        <div className={styles.fileMeta}>
                           <Text block weight="semibold">
                             {file.name}
                           </Text>
@@ -464,11 +895,16 @@ export default function SubmitAgentPage() {
         <Divider />
         <CardFooter>
           <div style={{ display: "flex", width: "100%", justifyContent: "flex-end", gap: 8 }}>
+            {onCancel && (
+              <Button appearance="secondary" onClick={onCancel}>
+                Cancel
+              </Button>
+            )}
             <Button appearance="secondary" onClick={resetForm}>
-              Clear
+              {mode === "edit" ? "Reset" : "Clear"}
             </Button>
             <Button appearance="primary" onClick={submitAgent}>
-              Submit Agent
+              {submitLabel}
             </Button>
           </div>
         </CardFooter>

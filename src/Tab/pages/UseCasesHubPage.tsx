@@ -52,10 +52,10 @@ const USE_CASES: UseCase[] = [
 
 function UseCaseCard({ useCase, onOpen }: { useCase: UseCase; onOpen: (action: UseCase['action']) => void }) {
   return (
-    <article className="agent-card" aria-labelledby={useCase.id} style={{ cursor: "pointer" }}>
-      <div className="agent-header">
+    <article className="usecase-card" aria-labelledby={useCase.id} style={{ cursor: "pointer" }}>
+      <div className="usecase-header">
         <div
-          className="agent-avatar"
+          className="usecase-icon"
           style={{
             display: "flex",
             alignItems: "center",
@@ -67,12 +67,12 @@ function UseCaseCard({ useCase, onOpen }: { useCase: UseCase; onOpen: (action: U
         >
           {useCase.icon}
         </div>
-        <div style={{ flex: 1 }}>
-          <h3 id={useCase.id} className="agent-title">{useCase.title}</h3>
-          <p className="agent-sub" style={{ marginTop: 4 }}>{useCase.description}</p>
-          <div className="agent-tags" style={{ marginTop: 10 }}>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <h3 id={useCase.id} className="usecase-title">{useCase.title}</h3>
+          <p className="usecase-desc" style={{ marginTop: 4 }}>{useCase.description}</p>
+          <div className="usecase-tags" style={{ marginTop: 10 }}>
             {useCase.tags.map(t => (
-              <span key={t} className="agent-tag" style={{ backgroundColor: useCase.color + "14", color: useCase.color }}>
+              <span key={t} className="usecase-tag" style={{ backgroundColor: useCase.color + "14", color: useCase.color }}>
                 {t}
               </span>
             ))}
@@ -80,9 +80,9 @@ function UseCaseCard({ useCase, onOpen }: { useCase: UseCase; onOpen: (action: U
         </div>
       </div>
 
-      <div className="agent-actions" style={{ marginTop: 12 }}>
+      <div className="usecase-actions" style={{ marginTop: 12 }}>
         <button
-          className="btn"
+          className="usecase-open-button"
           style={{ background: useCase.color, flex: 1 }}
           onClick={() => onOpen(useCase.action)}
         >
@@ -97,7 +97,7 @@ export default function UseCasesHubPage(props: {
   onGo: (dest: "understanding" | "submit" | "mine" | "all") => void;
 }) {
   return (
-    <div>
+    <div className="usecase-hub-root">
       <div style={{ marginBottom: 12 }}>
         <Title1 style={{ display: "block", marginBottom: 6 }}>Use Cases Hub</Title1>
         <Body1 style={{ display: "block", marginBottom: 12 }}>
@@ -105,7 +105,7 @@ export default function UseCasesHubPage(props: {
         </Body1>
       </div>
 
-      <div className="agent-grid">
+      <div className="usecase-grid">
         {USE_CASES.map(useCase => (
           <UseCaseCard
             key={useCase.id}

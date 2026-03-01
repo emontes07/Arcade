@@ -1,32 +1,33 @@
-export type AgentImageRecord = {
-  id: string;
-  fileName: string;
-  contentType: string;
-  size: number;
-  uploadedAt: string;
-};
+export type AgentSource = "official" | "community";
 
 export type AgentAttachmentRecord = {
+  id: string;
   name: string;
   contentType: string;
   url: string;
+  size?: number;
+  uploadedAt: string;
+  uploadedByUpn: string;
+  uploadedByName: string;
 };
 
 export type AgentRecord = {
   id: string;
   name: string;
   short: string;
-  author: string;
-  agentUrl: string;
+  longDescription?: string;
+  iconUrl?: string;
   screenshots: string[];
   prompts: string[];
+  author: string;
+  department: string;
+  source: AgentSource;
   requirements: string[];
   tags: string[];
-  images?: AgentImageRecord[];
-  attachments?: AgentAttachmentRecord[];
-  source?: "curated" | "community";
-  createdByUpn: string;
-  createdByName: string;
+  agentUrl: string;
+  createdByUpn?: string;
+  createdByName?: string;
   createdAt: string;
   updatedAt: string;
+  attachments?: AgentAttachmentRecord[];
 };
