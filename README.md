@@ -22,6 +22,19 @@ This template showcases how Microsoft Teams supports the ability to run web-base
 
 ![Basic Tab](https://github.com/user-attachments/assets/e8121c82-ddbc-493f-9afb-34db2a4b8e73)
 
+## Dev Commands
+
+- `npm run dev:teamsfx`
+  - Teams F5/dev loop. Loads `.localConfigs` and starts the app in the Teams Toolkit flow.
+- `npm run dev`
+  - Local dev server loop (frontend build + nodemon).
+- `npm run dev:local`
+  - Fast local web testing outside Teams. Loads `.localConfigs`, validates `SSL_KEY_FILE` + `SSL_CRT_FILE`, then starts dev.
+- `npm run build`
+  - Runs prebuild hook guard, then server/client production builds.
+- `npm run check:boundaries`
+  - Non-blocking boundary warning check for imports from `src/Tab` into non-Tab `src` code.
+
 ## What's included in the template
 
 | Folder       | Contents                                     |

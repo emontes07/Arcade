@@ -42,9 +42,12 @@
     },
     "scripts": {
         "dev:teamsfx": "env-cmd --silent -f .localConfigs npm run dev",
+        "dev:local": "env-cmd --silent -f .localConfigs node scripts/devLocal.js",
         "clean": "rimraf ./dist",
         "dev": "npm run build:frontend && nodemon",
+        "prebuild": "node scripts/checkHooksUsage.js",
         "build": "tsup && npm run build:frontend",
-        "build:frontend": "vite build --outDir dist/client"
+        "build:frontend": "vite build --outDir dist/client",
+        "check:boundaries": "node scripts/checkBoundaries.js"
     }
 }
