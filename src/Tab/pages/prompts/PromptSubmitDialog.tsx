@@ -15,6 +15,7 @@ import {
   Textarea,
 } from "@fluentui/react-components";
 import { APP_OPTIONS, DEPARTMENT_OPTIONS } from "../../../data/taxonomy";
+import defaultPromptImage from "../../assets/prompt-default.png";
 
 const COVER_IMAGE_TYPES = new Set([
   "image/png",
@@ -242,7 +243,7 @@ export default function PromptSubmitDialog(props: Props) {
                   <div className="prompt-submit-cover-preview-wrap">
                     <img
                       className="prompt-submit-cover-preview"
-                      src={values.coverImageUrl || "/prompt-default.png"}
+                      src={values.coverImageUrl || defaultPromptImage}
                       alt="Prompt cover preview"
                     />
                   </div>

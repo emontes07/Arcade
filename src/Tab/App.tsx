@@ -2,6 +2,7 @@ import * as React from "react";
 import HomePage from "./pages/HomePage";
 import ProfilePage from "./pages/ProfilePage";
 import AgentsPage from "./pages/AgentsPage";
+import SubmitAgentPage from "./pages/SubmitAgentPage";
 import PromptsPage from "./pages/PromptsPage";
 import UseCasesPage from "./pages/UseCasesPage";
 
@@ -20,10 +21,11 @@ import {
   BookOpenRegular,
   ClipboardTaskRegular,
   HomeRegular,
+  AgentsAddRegular,
 } from "@fluentui/react-icons";
 
 
-type PageKey = "home" | "profile" | "agents" | "prompts" | "usecases";
+type PageKey = "home" | "profile" | "agents" | "submitagent" | "prompts" | "usecases";
 type ThemeMode = "light" | "dark";
 
 const useStyles = makeStyles({
@@ -94,6 +96,9 @@ export default function App(props: { themeMode: ThemeMode; onToggleTheme: () => 
             <Tab value="agents" icon={<AppsRegular />}>
               Agent Catalog
             </Tab>
+            <Tab value="submitagent" icon={<AgentsAddRegular />}>
+              Submit Agent
+            </Tab>
             <Tab value="prompts" icon={<BookOpenRegular />}>
               Prompt Library
             </Tab>
@@ -111,6 +116,7 @@ export default function App(props: { themeMode: ThemeMode; onToggleTheme: () => 
           )}
           {page === "profile" && <ProfilePage />}
           {page === "agents" && <AgentsPage />}
+          {page === "submitagent" && <SubmitAgentPage />}
           {page === "prompts" && <PromptsPage />}
           {page === "usecases" && <UseCasesPage />}
         </div>

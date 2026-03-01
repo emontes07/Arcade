@@ -75,6 +75,7 @@ a { color: inherit; }
 .agent-actions { display:flex; gap:8px; margin-top:6px }
 .btn { padding:8px 12px; border-radius:8px; border:none; cursor:pointer; background:#0078d4; color:white; font-weight:600 }
 .btn-ghost { background:transparent; border:1px solid rgba(0,0,0,0.08); color:inherit }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .agent-details { font-size:0.95rem; color:#333; padding-top:8px; border-top:1px dashed rgba(0,0,0,0.04) }
 .prompt-list { display:flex; flex-direction:column; gap:6px; margin-top:8px }
 .prompt-item { background:#f7f9fb; padding:8px; border-radius:6px; display:flex; justify-content:space-between; gap:8px; align-items:flex-start }
@@ -114,6 +115,80 @@ body[data-app-theme="dark"] .runner-result { background: rgba(255,255,255,0.02);
 /* Toasts */
 .toast-container { position: fixed; right: 18px; bottom: 18px; display:flex; flex-direction:column; gap:8px; z-index:1300 }
 .toast { background: rgba(0,0,0,0.85); color: white; padding:10px 14px; border-radius:8px; min-width:160px; box-shadow: 0 8px 30px rgba(2,6,23,0.45) }
+
+/* Submit Agent */
+.submit-agent-page {
+  display: grid;
+  gap: 14px;
+  max-width: 860px;
+}
+
+.submit-agent-header {
+  display: grid;
+  gap: 6px;
+}
+
+.submit-agent-form {
+  display: grid;
+  gap: 12px;
+}
+
+.submit-agent-images {
+  display: grid;
+  gap: 8px;
+}
+
+.submit-agent-images-input {
+  display: none;
+}
+
+.submit-agent-images-empty {
+  color: #5b5b66;
+}
+
+.submit-agent-images-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.submit-agent-image-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: #f8fafc;
+}
+
+.submit-agent-image-meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.submit-agent-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.submit-agent-status {
+  width: min(420px, calc(100vw - 28px));
+}
+
+body[data-app-theme="dark"] .submit-agent-images-empty {
+  color: #b9c2cc;
+}
+
+body[data-app-theme="dark"] .submit-agent-image-item {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.15);
+}
 
 
 

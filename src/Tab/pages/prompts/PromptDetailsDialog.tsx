@@ -14,6 +14,7 @@ import {
 import { AttachmentRecord, PromptComment, PromptRecord } from "../../models/prompt";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { getAppIcon } from "../../ui/appIcons";
+import defaultPromptImage from "../../assets/prompt-default.png";
 
 type Props = {
   open: boolean;
@@ -78,6 +79,27 @@ function formatBytes(size: number): string {
 
 function isImageAttachment(attachment: AttachmentRecord): boolean {
   return (attachment.contentType || "").toLowerCase().startsWith("image/");
+}
+
+function getAttachmentImageUrl(attachments: AttachmentRecord[] | undefined): string {
+  const imageAttachment = (attachments || []).find(
+    (attachment) => isImageAttachment(attachment) && !!attachment.url?.trim()
+  );
+
+  return imageAttachment?.url?.trim() || "";
+}
+
+function getPromptImageSrc(prompt: PromptRecord, attachments: AttachmentRecord[] | undefined): string {
+  const coverImageUrl = (prompt.coverImageUrl || "").trim();
+  if (coverImageUrl) return coverImageUrl;
+
+  const loadedAttachmentImage = getAttachmentImageUrl(attachments);
+  if (loadedAttachmentImage) return loadedAttachmentImage;
+
+  const promptAttachmentImage = getAttachmentImageUrl(prompt.attachments);
+  if (promptAttachmentImage) return promptAttachmentImage;
+
+  return defaultPromptImage;
 }
 
 function getApiError(payload: unknown): string {
@@ -317,7 +339,7 @@ export default function PromptDetailsDialog(props: Props) {
 
   const updatedLabel = formatDate(prompt.updatedAt || prompt.createdAt);
   const authorLabel = getPromptAuthorLabel(prompt);
-  const coverImageUrl = (prompt.coverImageUrl || "").trim() || "/prompt-default.png";
+  const previewImageSrc = getPromptImageSrc(prompt, attachments);
 
   return (
     <Dialog
@@ -385,13 +407,13 @@ export default function PromptDetailsDialog(props: Props) {
                   <div className="prompt-preview-media">
                     <img
                       className="prompt-preview-image"
-                      src={coverImageUrl}
+                      src={previewImageSrc}
                       alt={`${prompt.title} cover`}
                       loading="lazy"
                       onError={(event) => {
                         if (event.currentTarget.dataset.fallbackApplied) return;
                         event.currentTarget.dataset.fallbackApplied = "true";
-                        event.currentTarget.src = "/prompt-default.png";
+                        event.currentTarget.src = defaultPromptImage;
                       }}
                     />
                   </div>

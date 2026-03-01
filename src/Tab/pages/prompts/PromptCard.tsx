@@ -1,8 +1,9 @@
 import * as React from "react";
 import { Badge, Button, Card, Text, makeStyles, tokens } from "@fluentui/react-components";
-import { PromptRecord } from "../../models/prompt";
+import { AttachmentRecord, PromptRecord } from "../../models/prompt";
 import { getAppCatalogEntry } from "../../data/appCatalog";
 import { getAppIcon } from "../../ui/appIcons";
+import defaultPromptImage from "../../assets/prompt-default.png";
 
 const useStyles = makeStyles({
   card: {
@@ -106,6 +107,25 @@ function getPromptAuthorLabel(prompt: PromptRecord): string {
   return "Unknown";
 }
 
+function getAttachmentImageUrl(attachments: AttachmentRecord[] | undefined): string {
+  const imageAttachment = (attachments || []).find((attachment) => {
+    const contentType = (attachment.contentType || "").toLowerCase();
+    return contentType.startsWith("image/") && !!attachment.url?.trim();
+  });
+
+  return imageAttachment?.url?.trim() || "";
+}
+
+function getPromptImageSrc(prompt: PromptRecord): string {
+  const coverImageUrl = (prompt.coverImageUrl || "").trim();
+  if (coverImageUrl) return coverImageUrl;
+
+  const attachmentImageUrl = getAttachmentImageUrl(prompt.attachments);
+  if (attachmentImageUrl) return attachmentImageUrl;
+
+  return defaultPromptImage;
+}
+
 export default function PromptCard(props: Props) {
   const styles = useStyles();
   const { prompt } = props;
@@ -119,21 +139,21 @@ export default function PromptCard(props: Props) {
   const alreadyVoted =
     !!currentUpn && voters.some((upn) => upn.trim().toLowerCase() === currentUpn);
   const authorLabel = getPromptAuthorLabel(prompt);
-  const coverImageUrl = (prompt.coverImageUrl || "").trim() || "/prompt-default.png";
+  const imageSrc = getPromptImageSrc(prompt);
 
   return (
     <Card className={styles.card}>
       <div className={styles.header}>
         <div className={styles.headerMain}>
           <img
-            src={coverImageUrl}
+            src={imageSrc}
             alt={`${prompt.title} cover`}
             className={styles.coverThumb}
             loading="lazy"
             onError={(event) => {
               if (event.currentTarget.dataset.fallbackApplied) return;
               event.currentTarget.dataset.fallbackApplied = "true";
-              event.currentTarget.src = "/prompt-default.png";
+              event.currentTarget.src = defaultPromptImage;
             }}
           />
           <div className={styles.titleBlock}>
