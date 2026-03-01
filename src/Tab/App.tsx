@@ -135,7 +135,11 @@ export default function App(props: { themeMode: ThemeMode; onToggleTheme: () => 
       <main className={styles.contentCanvas}>
         <div className={styles.contentSurface}>
           {page === "home" && (
-            <HomePage themeMode={props.themeMode} onToggleTheme={props.onToggleTheme} />
+            <HomePage 
+              themeMode={props.themeMode} 
+              onToggleTheme={props.onToggleTheme}
+              onNavigate={(nextPage) => navigateTo(nextPage as PageKey)}
+            />
           )}
           {page === "profile" && (
             <ProfilePage
