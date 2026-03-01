@@ -1,140 +1,27 @@
 import * as React from "react";
-import { 
-  Title1, 
-  Title2,
-  Body1, 
-  Button, 
+import {
+  Body1,
+  Button,
+  Card,
   Link,
-  makeStyles, 
-  tokens 
+  Subtitle1,
+  Text,
+  Title1,
+  makeStyles,
+  tokens,
 } from "@fluentui/react-components";
 import {
-  CheckmarkCircleRegular,
-  DataTrendingRegular,
-  BookRegular,
-  RocketRegular,
   BookOpenRegular,
-  AppsFilled,
   ClipboardTaskRegular,
+  DataTrendingRegular,
+  DocumentTextRegular,
+  LightbulbRegular,
+  QuestionCircleRegular,
+  RocketRegular,
+  ShieldRegular,
 } from "@fluentui/react-icons";
 
 type PageKey = "home" | "profile" | "agents" | "submitagent" | "prompts" | "usecases";
-
-const useStyles = makeStyles({
-  root: {
-    display: "grid",
-    gap: "24px",
-  },
-  header: {
-    display: "grid",
-    gap: "8px",
-    marginBottom: "8px",
-  },
-  section: {
-    display: "grid",
-    gap: "16px",
-  },
-  sectionTitle: {
-    display: "flex",
-    alignItems: "center",
-    gap: "8px",
-  },
-  whatsNewGrid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
-    gap: "16px",
-  },
-  card: {
-    display: "grid",
-    gap: "12px",
-    padding: "16px",
-    borderRadius: "12px",
-    border: `1px solid ${tokens.colorNeutralStroke2}`,
-    backgroundColor: tokens.colorNeutralBackground1,
-  },
-  cardTitle: {
-    display: "flex",
-    alignItems: "center",
-    gap: "8px",
-    fontWeight: 600,
-  },
-  bulletList: {
-    display: "grid",
-    gap: "8px",
-    paddingLeft: "0px",
-    listStyle: "none",
-  },
-  bulletItem: {
-    display: "flex",
-    gap: "8px",
-    alignItems: "flex-start",
-  },
-  quickActionsGrid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-    gap: "16px",
-  },
-  actionButton: {
-    height: "120px",
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: "8px",
-    textAlign: "center",
-    padding: "16px",
-    backgroundColor: tokens.colorNeutralBackground1,
-    borderRadius: "12px",
-    border: `1px solid ${tokens.colorNeutralStroke2}`,
-    cursor: "pointer",
-    transition: "all 0.2s ease",
-    ":hover": {
-      borderColor: tokens.colorBrandStroke1,
-      backgroundColor: tokens.colorNeutralBackground2,
-    },
-  },
-  learningGrid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-    gap: "12px",
-  },
-  learningCard: {
-    display: "grid",
-    gap: "8px",
-    padding: "12px",
-    borderRadius: "12px",
-    border: `1px solid ${tokens.colorNeutralStroke2}`,
-    backgroundColor: tokens.colorNeutralBackground1,
-  },
-  learningLink: {
-    display: "flex",
-    alignItems: "center",
-    gap: "8px",
-  },
-  activityGrid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-    gap: "12px",
-  },
-  activityTile: {
-    display: "grid",
-    gap: "8px",
-    padding: "16px",
-    borderRadius: "12px",
-    border: `1px solid ${tokens.colorNeutralStroke2}`,
-    backgroundColor: tokens.colorNeutralBackground1,
-  },
-  activityCount: {
-    fontSize: "32px",
-    fontWeight: 700,
-    lineHeight: "36px",
-    color: tokens.colorBrandForeground1,
-  },
-  activityLabel: {
-    fontSize: "13px",
-    color: tokens.colorNeutralForeground3,
-  },
-});
 
 interface HomePageProps {
   themeMode: "light" | "dark";
@@ -142,225 +29,317 @@ interface HomePageProps {
   onNavigate?: (page: PageKey) => void;
 }
 
+const useStyles = makeStyles({
+  root: {
+    display: "grid",
+    gap: "18px",
+  },
+  header: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    flexWrap: "wrap",
+    gap: "14px",
+  },
+  headerText: {
+    display: "grid",
+    gap: "6px",
+    minWidth: 0,
+  },
+  section: {
+    display: "grid",
+    gap: "10px",
+  },
+  sectionSubtext: {
+    color: tokens.colorNeutralForeground2,
+  },
+  gridThree: {
+    display: "grid",
+    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    gap: "12px",
+    "@media (max-width: 980px)": {
+      gridTemplateColumns: "1fr",
+    },
+  },
+  card: {
+    display: "grid",
+    gap: "10px",
+    padding: "14px",
+    borderRadius: "12px",
+    border: `1px solid ${tokens.colorNeutralStroke2}`,
+    boxShadow: "0 6px 18px rgba(12, 18, 26, 0.08)",
+    backgroundColor: tokens.colorNeutralBackground1,
+  },
+  cardTitle: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "8px",
+    fontWeight: 600,
+  },
+  bulletList: {
+    margin: 0,
+    paddingLeft: "18px",
+    display: "grid",
+    gap: "6px",
+  },
+  quickActions: {
+    display: "grid",
+    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+    gap: "12px",
+    "@media (max-width: 980px)": {
+      gridTemplateColumns: "1fr",
+    },
+  },
+  actionCard: {
+    display: "grid",
+    gap: "10px",
+    padding: "14px",
+    borderRadius: "12px",
+    border: `1px solid ${tokens.colorNeutralStroke2}`,
+    boxShadow: "0 6px 18px rgba(12, 18, 26, 0.08)",
+  },
+  linksGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    gap: "10px 12px",
+    "@media (max-width: 680px)": {
+      gridTemplateColumns: "1fr",
+    },
+  },
+  resourceLink: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "8px",
+  },
+  activityGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+    gap: "12px",
+    "@media (max-width: 980px)": {
+      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    },
+    "@media (max-width: 540px)": {
+      gridTemplateColumns: "1fr",
+    },
+  },
+  activityCard: {
+    display: "grid",
+    gap: "6px",
+    padding: "14px",
+    borderRadius: "12px",
+    border: `1px solid ${tokens.colorNeutralStroke2}`,
+    boxShadow: "0 6px 18px rgba(12, 18, 26, 0.08)",
+    backgroundColor: tokens.colorNeutralBackground1,
+  },
+  activityLabel: {
+    color: tokens.colorNeutralForeground2,
+  },
+  activityValue: {
+    fontSize: "28px",
+    lineHeight: "32px",
+    fontWeight: 700,
+  },
+});
+
+function clickTabByLabel(label: string): boolean {
+  const tabs = Array.from(document.querySelectorAll<HTMLElement>('[role="tab"]'));
+  const match = tabs.find((tab) => (tab.textContent || "").trim().toLowerCase() === label.toLowerCase());
+  if (!match) return false;
+  match.click();
+  return true;
+}
+
+function clickButtonByText(label: string): boolean {
+  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>("button"));
+  const match = buttons.find((button) => (button.textContent || "").trim().toLowerCase() === label.toLowerCase());
+  if (!match) return false;
+  match.click();
+  return true;
+}
+
 export default function HomePage(props: HomePageProps) {
   const styles = useStyles();
 
-  const handleNavigate = (page: PageKey) => {
+  function navigateTo(page: PageKey) {
     if (props.onNavigate) {
       props.onNavigate(page);
+      return;
     }
-  };
+
+    if (page === "prompts") {
+      clickTabByLabel("Prompt Library");
+      return;
+    }
+    if (page === "submitagent") {
+      clickTabByLabel("Submit Agent");
+      return;
+    }
+    if (page === "usecases") {
+      clickTabByLabel("Submit Use Case");
+    }
+  }
+
+  function openPromptSubmit() {
+    navigateTo("prompts");
+    window.setTimeout(() => {
+      clickButtonByText("Submit Prompt");
+    }, 240);
+  }
 
   return (
     <div className={styles.root}>
-      {/* Header */}
       <div className={styles.header}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px" }}>
-          <div>
-            <Title1 style={{ display: "block", marginBottom: "4px" }}>Welcome to Adoption Arcade</Title1>
-            <Body1 style={{ display: "block", color: tokens.colorNeutralForeground3 }}>
-              Explore agents, prompts, and use cases to accelerate your Microsoft 365 adoption journey.
-            </Body1>
-          </div>
-          <Button appearance="secondary" onClick={props.onToggleTheme} size="small">
-            {props.themeMode === "light" ? "Dark" : "Light"} Mode
-          </Button>
+        <div className={styles.headerText}>
+          <Title1 style={{ margin: 0 }}>Adoption Arcade</Title1>
+          <Body1 style={{ margin: 0 }}>
+            Discover what is new, jump into key actions, and keep your adoption momentum moving.
+          </Body1>
         </div>
+        <Button appearance="secondary" onClick={props.onToggleTheme}>
+          Switch to {props.themeMode === "light" ? "Dark" : "Light"} Mode
+        </Button>
       </div>
 
-      {/* Section 1: What's New */}
       <section className={styles.section}>
-        <div className={styles.sectionTitle}>
-          <CheckmarkCircleRegular />
-          <Title2>What's new</Title2>
-        </div>
-        <div className={styles.whatsNewGrid}>
-          {/* New Agents Card */}
-          <div className={styles.card}>
-            <div className={styles.cardTitle}>
-              <AppsFilled style={{ fontSize: "16px" }} />
-              <span>New Agents</span>
-            </div>
+        <Subtitle1 style={{ margin: 0 }}>What&apos;s new</Subtitle1>
+        <Body1 className={styles.sectionSubtext}>Latest highlights across the ecosystem.</Body1>
+        <div className={styles.gridThree}>
+          <Card className={styles.card}>
+            <Text className={styles.cardTitle}>
+              <RocketRegular fontSize={18} />
+              New agents
+            </Text>
             <ul className={styles.bulletList}>
-              <li className={styles.bulletItem}>
-                <span style={{ color: tokens.colorBrandForeground1, fontWeight: 600 }}>•</span>
-                <span>Sales Insights Agent — Real-time CRM data analysis</span>
-              </li>
-              <li className={styles.bulletItem}>
-                <span style={{ color: tokens.colorBrandForeground1, fontWeight: 600 }}>•</span>
-                <span>Meeting Assistant — Transcript summarization & actions</span>
-              </li>
-              <li className={styles.bulletItem}>
-                <span style={{ color: tokens.colorBrandForeground1, fontWeight: 600 }}>•</span>
-                <span>Document Classifier — Auto-categorize inbound files</span>
-              </li>
+              <li><Body1>Policy Navigator Assistant</Body1></li>
+              <li><Body1>Executive Brief Generator</Body1></li>
+              <li><Body1>Field Ops Checklist Builder</Body1></li>
             </ul>
-          </div>
+          </Card>
 
-          {/* New Prompts Card */}
-          <div className={styles.card}>
-            <div className={styles.cardTitle}>
-              <BookOpenRegular style={{ fontSize: "16px" }} />
-              <span>New Prompts</span>
-            </div>
+          <Card className={styles.card}>
+            <Text className={styles.cardTitle}>
+              <LightbulbRegular fontSize={18} />
+              New prompts
+            </Text>
             <ul className={styles.bulletList}>
-              <li className={styles.bulletItem}>
-                <span style={{ color: tokens.colorBrandForeground1, fontWeight: 600 }}>•</span>
-                <span>Executive Summary Template — Quarterly reporting automation</span>
-              </li>
-              <li className={styles.bulletItem}>
-                <span style={{ color: tokens.colorBrandForeground1, fontWeight: 600 }}>•</span>
-                <span>Email Draft Assistant — Smart compose suggestions</span>
-              </li>
-              <li className={styles.bulletItem}>
-                <span style={{ color: tokens.colorBrandForeground1, fontWeight: 600 }}>•</span>
-                <span>Code Review Helper — GitHub integration prompt pack</span>
-              </li>
+              <li><Body1>Monthly business review summary</Body1></li>
+              <li><Body1>Stakeholder update email draft</Body1></li>
+              <li><Body1>Customer handoff note template</Body1></li>
             </ul>
-          </div>
+          </Card>
 
-          {/* Trending Use Cases Card */}
-          <div className={styles.card}>
-            <div className={styles.cardTitle}>
-              <DataTrendingRegular style={{ fontSize: "16px" }} />
-              <span>Trending Use Cases</span>
-            </div>
+          <Card className={styles.card}>
+            <Text className={styles.cardTitle}>
+              <DataTrendingRegular fontSize={18} />
+              Trending use cases
+            </Text>
             <ul className={styles.bulletList}>
-              <li className={styles.bulletItem}>
-                <span style={{ color: tokens.colorBrandForeground1, fontWeight: 600 }}>•</span>
-                <span>Customer Service Excellence — 142 teams powered</span>
-              </li>
-              <li className={styles.bulletItem}>
-                <span style={{ color: tokens.colorBrandForeground1, fontWeight: 600 }}>•</span>
-                <span>Sales Acceleration Program — 89% time savings reported</span>
-              </li>
-              <li className={styles.bulletItem}>
-                <span style={{ color: tokens.colorBrandForeground1, fontWeight: 600 }}>•</span>
-                <span>HR Onboarding Automation — 3-day setup, live in 2 weeks</span>
-              </li>
+              <li><Body1>Meeting follow-up automation</Body1></li>
+              <li><Body1>Sales opportunity qualification</Body1></li>
+              <li><Body1>Onboarding knowledge assistant</Body1></li>
             </ul>
-          </div>
+          </Card>
         </div>
       </section>
 
-      {/* Section 2: Quick Actions */}
       <section className={styles.section}>
-        <div className={styles.sectionTitle}>
-          <RocketRegular />
-          <Title2>Quick actions</Title2>
-        </div>
-        <div className={styles.quickActionsGrid}>
-          <button
-            className={styles.actionButton}
-            onClick={() => handleNavigate("prompts")}
-            style={{ border: "none" }}
-          >
-            <BookRegular style={{ fontSize: "24px", color: tokens.colorBrandForeground1 }} />
-            <span style={{ fontWeight: 500, fontSize: "14px" }}>Submit a Prompt</span>
-            <span style={{ fontSize: "12px", color: tokens.colorNeutralForeground3 }}>Share your templates</span>
-          </button>
+        <Subtitle1 style={{ margin: 0 }}>Quick actions</Subtitle1>
+        <Body1 className={styles.sectionSubtext}>Start contributing in a single click.</Body1>
+        <div className={styles.quickActions}>
+          <Card className={styles.actionCard}>
+            <Text className={styles.cardTitle}>
+              <BookOpenRegular fontSize={18} />
+              Submit a Prompt
+            </Text>
+            <Body1>Open Prompt Library and start a new prompt submission.</Body1>
+            <Button appearance="primary" onClick={openPromptSubmit}>Open</Button>
+          </Card>
 
-          <button
-            className={styles.actionButton}
-            onClick={() => handleNavigate("submitagent")}
-            style={{ border: "none" }}
-          >
-            <AppsFilled style={{ fontSize: "24px", color: tokens.colorBrandForeground1 }} />
-            <span style={{ fontWeight: 500, fontSize: "14px" }}>Submit an Agent</span>
-            <span style={{ fontSize: "12px", color: tokens.colorNeutralForeground3 }}>Build & deploy AI</span>
-          </button>
+          <Card className={styles.actionCard}>
+            <Text className={styles.cardTitle}>
+              <RocketRegular fontSize={18} />
+              Submit an Agent
+            </Text>
+            <Body1>Add your agent to the shared community catalog.</Body1>
+            <Button appearance="primary" onClick={() => navigateTo("submitagent")}>Open</Button>
+          </Card>
 
-          <button
-            className={styles.actionButton}
-            onClick={() => handleNavigate("usecases")}
-            style={{ border: "none" }}
-          >
-            <ClipboardTaskRegular style={{ fontSize: "24px", color: tokens.colorBrandForeground1 }} />
-            <span style={{ fontWeight: 500, fontSize: "14px" }}>Submit a Use Case</span>
-            <span style={{ fontSize: "12px", color: tokens.colorNeutralForeground3 }}>Document success stories</span>
-          </button>
+          <Card className={styles.actionCard}>
+            <Text className={styles.cardTitle}>
+              <ClipboardTaskRegular fontSize={18} />
+              Submit a Use Case
+            </Text>
+            <Body1>Capture and share impact stories from your team.</Body1>
+            <Button appearance="primary" onClick={() => navigateTo("usecases")}>Open</Button>
+          </Card>
         </div>
       </section>
 
-      {/* Section 3: Learning & Resources */}
       <section className={styles.section}>
-        <div className={styles.sectionTitle}>
-          <BookRegular />
-          <Title2>Learning & Resources</Title2>
-        </div>
-        <div className={styles.learningGrid}>
-          <div className={styles.learningCard}>
-            <div style={{ fontWeight: 500, fontSize: "14px" }}>Copilot Playbook</div>
+        <Subtitle1 style={{ margin: 0 }}>Learning &amp; Resources</Subtitle1>
+        <Body1 className={styles.sectionSubtext}>Helpful references for Copilot adoption.</Body1>
+        <Card className={styles.card}>
+          <div className={styles.linksGrid}>
             <Link
-              href="https://contoso.sharepoint.com/sites/adoption/playbook"
+              className={styles.resourceLink}
+              href="https://contoso.sharepoint.com/sites/copilot-playbook"
               target="_blank"
-              className={styles.learningLink}
+              rel="noreferrer"
             >
-              <span>Access playbook →</span>
+              <BookOpenRegular fontSize={18} />
+              Copilot Playbook
+            </Link>
+            <Link
+              className={styles.resourceLink}
+              href="https://contoso.sharepoint.com/sites/copilot-office-hours"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <DocumentTextRegular fontSize={18} />
+              Office Hours
+            </Link>
+            <Link
+              className={styles.resourceLink}
+              href="https://contoso.sharepoint.com/sites/copilot-governance"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <ShieldRegular fontSize={18} />
+              Governance
+            </Link>
+            <Link
+              className={styles.resourceLink}
+              href="https://contoso.sharepoint.com/sites/copilot-faq"
+              target="_blank"
+              rel="noreferrer"
+            >
+              <QuestionCircleRegular fontSize={18} />
+              FAQ
             </Link>
           </div>
-
-          <div className={styles.learningCard}>
-            <div style={{ fontWeight: 500, fontSize: "14px" }}>Office Hours</div>
-            <Link
-              href="https://contoso.sharepoint.com/sites/adoption/events"
-              target="_blank"
-              className={styles.learningLink}
-            >
-              <span>Join session →</span>
-            </Link>
-          </div>
-
-          <div className={styles.learningCard}>
-            <div style={{ fontWeight: 500, fontSize: "14px" }}>Governance</div>
-            <Link
-              href="https://contoso.sharepoint.com/sites/adoption/governance"
-              target="_blank"
-              className={styles.learningLink}
-            >
-              <span>Review guidelines →</span>
-            </Link>
-          </div>
-
-          <div className={styles.learningCard}>
-            <div style={{ fontWeight: 500, fontSize: "14px" }}>FAQ</div>
-            <Link
-              href="https://contoso.sharepoint.com/sites/adoption/faq"
-              target="_blank"
-              className={styles.learningLink}
-            >
-              <span>Browse answers →</span>
-            </Link>
-          </div>
-        </div>
+        </Card>
       </section>
 
-      {/* Section 4: Your Activity */}
       <section className={styles.section}>
-        <div className={styles.sectionTitle}>
-          <CheckmarkCircleRegular />
-          <Title2>Your activity</Title2>
-        </div>
+        <Subtitle1 style={{ margin: 0 }}>Your activity</Subtitle1>
+        <Body1 className={styles.sectionSubtext}>Static preview of personal contribution metrics.</Body1>
         <div className={styles.activityGrid}>
-          <div className={styles.activityTile}>
-            <div className={styles.activityCount}>3</div>
-            <div className={styles.activityLabel}>Bookmarked Prompts</div>
-          </div>
-
-          <div className={styles.activityTile}>
-            <div className={styles.activityCount}>5</div>
-            <div className={styles.activityLabel}>My Prompts</div>
-          </div>
-
-          <div className={styles.activityTile}>
-            <div className={styles.activityCount}>2</div>
-            <div className={styles.activityLabel}>My Agents</div>
-          </div>
-
-          <div className={styles.activityTile}>
-            <div className={styles.activityCount}>1</div>
-            <div className={styles.activityLabel}>My Use Cases</div>
-          </div>
+          <Card className={styles.activityCard}>
+            <Text className={styles.activityLabel}>Bookmarked prompts</Text>
+            <Text className={styles.activityValue}>3</Text>
+          </Card>
+          <Card className={styles.activityCard}>
+            <Text className={styles.activityLabel}>My prompts</Text>
+            <Text className={styles.activityValue}>5</Text>
+          </Card>
+          <Card className={styles.activityCard}>
+            <Text className={styles.activityLabel}>My agents</Text>
+            <Text className={styles.activityValue}>2</Text>
+          </Card>
+          <Card className={styles.activityCard}>
+            <Text className={styles.activityLabel}>My use cases</Text>
+            <Text className={styles.activityValue}>1</Text>
+          </Card>
         </div>
       </section>
     </div>
