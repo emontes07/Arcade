@@ -1,57 +1,81 @@
 import * as React from "react";
-import { Body1, Button, Card, Divider, makeStyles, Title2 } from "@fluentui/react-components";
-import { getMyUseCases, subscribeUseCases } from "../data/useCasesStore";
+import { Body1, Button, makeStyles, Title2 } from "@fluentui/react-components";
+import { getAllUseCases, subscribeUseCases } from "../data/useCasesStore";
 import { UseCaseRecord } from "../models/useCase";
 import { useCurrentUser } from "../hooks/useCurrentUser";
+import UseCaseCard from "./usecases/UseCaseCard";
+import UseCaseDetailsDialog from "./usecases/UseCaseDetailsDialog";
 
 const useStyles = makeStyles({
-  wrap: { display: "flex", flexDirection: "column", gap: "12px" },
-  list: { display: "flex", flexDirection: "column", gap: "10px" },
-  item: { padding: "12px 14px" },
-  meta: { opacity: 0.8, fontSize: "12px" },
-  titleRow: { display: "flex", justifyContent: "space-between", gap: "12px" },
+  root: {
+    display: "grid",
+    gap: "14px",
+  },
+  header: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    gap: "12px",
+  },
+  list: {
+    display: "grid",
+    gap: "12px",
+  },
 });
 
+function normalizeUpn(upn: string): string {
+  return (upn || "").trim().toLowerCase();
+}
+
 export default function MyUseCasesPage(props: { onBack: () => void }) {
-  const s = useStyles();
+  const styles = useStyles();
   const currentUser = useCurrentUser();
-  const [items, setItems] = React.useState<UseCaseRecord[]>(() => getMyUseCases(currentUser.upn));
+  const [items, setItems] = React.useState<UseCaseRecord[]>(() => getAllUseCases());
+  const [selected, setSelected] = React.useState<UseCaseRecord | null>(null);
 
   React.useEffect(() => {
-    setItems(getMyUseCases(currentUser.upn));
-    return subscribeUseCases(() => setItems(getMyUseCases(currentUser.upn)));
-  }, [currentUser.upn]);
+    setItems(getAllUseCases());
+    return subscribeUseCases(() => setItems(getAllUseCases()));
+  }, []);
+
+  const mine = React.useMemo(() => {
+    const currentUpn = normalizeUpn(currentUser.upn);
+    return items.filter((item) => normalizeUpn(item.createdByUpn) === currentUpn);
+  }, [items, currentUser.upn]);
 
   return (
-    <div className={s.wrap}>
-      <div className={s.titleRow}>
+    <div className={styles.root}>
+      <div className={styles.header}>
         <div>
-          <Title2>My Use Cases</Title2>
-          <Body1>Use cases you’ve submitted.</Body1>
+          <Title2 as="h2" style={{ margin: 0 }}>
+            My Use Cases
+          </Title2>
+          <Body1 as="p" style={{ margin: "4px 0 0 0" }}>
+            Use cases submitted by your account.
+          </Body1>
         </div>
         <Button appearance="secondary" onClick={props.onBack}>
           Back
         </Button>
       </div>
 
-      <Divider />
-
-      <div className={s.list}>
-        {items.length === 0 ? (
+      <div className={styles.list}>
+        {mine.length === 0 ? (
           <Body1>No submissions yet.</Body1>
         ) : (
-          items.map((x) => (
-            <Card key={x.id} className={s.item}>
-              <div style={{ fontWeight: 600 }}>{x.useCaseName}</div>
-              <div className={s.meta}>
-                {x.function} • {x.category}
-                {x.technology ? ` • ${x.technology}` : ""} •{" "}
-                {new Date(x.createdAt).toLocaleDateString()}
-              </div>
-            </Card>
+          mine.map((useCase) => (
+            <UseCaseCard key={useCase.id} useCase={useCase} onDetails={setSelected} />
           ))
         )}
       </div>
+
+      <UseCaseDetailsDialog
+        open={!!selected}
+        useCase={selected}
+        onOpenChange={(open) => {
+          if (!open) setSelected(null);
+        }}
+      />
     </div>
   );
 }

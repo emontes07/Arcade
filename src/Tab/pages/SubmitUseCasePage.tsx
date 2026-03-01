@@ -179,8 +179,10 @@ export default function SubmitUseCasePage(props?: { onBack?: () => void }) {
     <div className={s.wrap}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 }}>
         <div>
-          <Title1 style={{ display: "block", marginBottom: 6 }}>Submit Use Case</Title1>
-          <Body1 style={{ display: "block", marginBottom: 0 }}>
+          <Title1 as="h1" style={{ margin: 0 }}>
+            Submit Use Case
+          </Title1>
+          <Body1 as="p" style={{ margin: "6px 0 0 0" }}>
             Submit your Copilot use case so others can learn from your experience and avoid duplicates.
           </Body1>
         </div>

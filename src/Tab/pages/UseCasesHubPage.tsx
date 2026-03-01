@@ -50,9 +50,22 @@ const USE_CASES: UseCase[] = [
   }
 ];
 
-function UseCaseCard({ useCase, onOpen }: { useCase: UseCase; onOpen: (action: UseCase['action']) => void }) {
+function UseCaseCard({ useCase, onOpen }: { useCase: UseCase; onOpen: (action: UseCase["action"]) => void }) {
   return (
-    <article className="usecase-card" aria-labelledby={useCase.id} style={{ cursor: "pointer" }}>
+    <article
+      className="usecase-card"
+      aria-labelledby={useCase.id}
+      style={{ cursor: "pointer" }}
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpen(useCase.action)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpen(useCase.action);
+        }
+      }}
+    >
       <div className="usecase-header">
         <div
           className="usecase-icon"
@@ -84,7 +97,10 @@ function UseCaseCard({ useCase, onOpen }: { useCase: UseCase; onOpen: (action: U
         <button
           className="usecase-open-button"
           style={{ background: useCase.color, flex: 1 }}
-          onClick={() => onOpen(useCase.action)}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpen(useCase.action);
+          }}
         >
           Open
         </button>
@@ -99,8 +115,10 @@ export default function UseCasesHubPage(props: {
   return (
     <div className="usecase-hub-root">
       <div style={{ marginBottom: 12 }}>
-        <Title1 style={{ display: "block", marginBottom: 6 }}>Use Cases Hub</Title1>
-        <Body1 style={{ display: "block", marginBottom: 12 }}>
+        <Title1 as="h1" style={{ margin: 0 }}>
+          Use Cases Hub
+        </Title1>
+        <Body1 as="p" style={{ margin: "6px 0 12px 0" }}>
           Capture, share, and explore real-world Copilot use cases across the business.
         </Body1>
       </div>
