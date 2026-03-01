@@ -1,0 +1,28 @@
+{
+  "siteUrl": "https://contoso.sharepoint.com/sites/AdoptionArcade",
+  "timestamp": "2026-03-01T12:00:00.000Z",
+  "lists": [
+    {
+      "name": "Prompts",
+      "id": "2f3f6f47-1111-4d77-9c11-aaaaaaaaaaaa"
+    },
+    {
+      "name": "Agents",
+      "id": "3b6d10e2-2222-4b39-b744-bbbbbbbbbbbb"
+    },
+    {
+      "name": "UseCases",
+      "id": "4d7e4c1a-3333-4b06-8fd4-cccccccccccc"
+    },
+    {
+      "name": "AdminSettings",
+      "id": "5e8f9d2b-4444-4fbf-8e87-dddddddddddd"
+    }
+  ],
+  "libraries": [
+    {
+      "name": "Attachments",
+      "id": "6f90ae3c-5555-4f2d-8d45-eeeeeeeeeeee"
+    }
+  ]
+}

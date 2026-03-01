@@ -1,0 +1,219 @@
+{
+  "version": "1.0.0",
+  "lists": [
+    {
+      "title": "Prompts",
+      "description": "Adoption Arcade prompts metadata",
+      "template": "GenericList",
+      "fields": [
+        {
+          "name": "PromptText",
+          "xml": "<Field Type=\"Note\" DisplayName=\"Prompt text\" StaticName=\"PromptText\" Name=\"PromptText\" NumLines=\"8\" RichText=\"FALSE\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "App",
+          "xml": "<Field Type=\"Choice\" DisplayName=\"App\" StaticName=\"App\" Name=\"App\" Group=\"Adoption Arcade\"><CHOICES><CHOICE>General</CHOICE><CHOICE>Teams</CHOICE><CHOICE>Outlook</CHOICE><CHOICE>SharePoint</CHOICE><CHOICE>Word</CHOICE><CHOICE>Excel</CHOICE><CHOICE>PowerPoint</CHOICE><CHOICE>OneNote</CHOICE><CHOICE>Copilot</CHOICE></CHOICES><Default>General</Default></Field>"
+        },
+        {
+          "name": "Department",
+          "xml": "<Field Type=\"Choice\" DisplayName=\"Department\" StaticName=\"Department\" Name=\"Department\" Group=\"Adoption Arcade\"><CHOICES><CHOICE>General</CHOICE><CHOICE>Sales</CHOICE><CHOICE>Marketing</CHOICE><CHOICE>Finance</CHOICE><CHOICE>HR</CHOICE><CHOICE>IT</CHOICE><CHOICE>Operations</CHOICE><CHOICE>Legal</CHOICE></CHOICES><Default>General</Default></Field>"
+        },
+        {
+          "name": "Tags",
+          "xml": "<Field Type=\"Note\" DisplayName=\"Tags\" StaticName=\"Tags\" Name=\"Tags\" NumLines=\"4\" RichText=\"FALSE\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "CreatedByUpn",
+          "xml": "<Field Type=\"Text\" DisplayName=\"Created By UPN\" StaticName=\"CreatedByUpn\" Name=\"CreatedByUpn\" MaxLength=\"255\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "CreatedByName",
+          "xml": "<Field Type=\"Text\" DisplayName=\"Created By Name\" StaticName=\"CreatedByName\" Name=\"CreatedByName\" MaxLength=\"255\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "CreatedAt",
+          "xml": "<Field Type=\"DateTime\" DisplayName=\"Created At\" StaticName=\"CreatedAt\" Name=\"CreatedAt\" Format=\"DateTime\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "UpdatedAt",
+          "xml": "<Field Type=\"DateTime\" DisplayName=\"Updated At\" StaticName=\"UpdatedAt\" Name=\"UpdatedAt\" Format=\"DateTime\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "UpvoteCount",
+          "xml": "<Field Type=\"Number\" DisplayName=\"Upvote Count\" StaticName=\"UpvoteCount\" Name=\"UpvoteCount\" Min=\"0\" Decimals=\"0\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "VotersUpn",
+          "xml": "<Field Type=\"Note\" DisplayName=\"Voters UPN\" StaticName=\"VotersUpn\" Name=\"VotersUpn\" NumLines=\"4\" RichText=\"FALSE\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "UsageCount",
+          "xml": "<Field Type=\"Number\" DisplayName=\"Usage Count\" StaticName=\"UsageCount\" Name=\"UsageCount\" Min=\"0\" Decimals=\"0\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "HeroImageUrl",
+          "xml": "<Field Type=\"Text\" DisplayName=\"Hero Image URL\" StaticName=\"HeroImageUrl\" Name=\"HeroImageUrl\" MaxLength=\"1024\" Group=\"Adoption Arcade\" />"
+        }
+      ]
+    },
+    {
+      "title": "Agents",
+      "description": "Adoption Arcade agent metadata",
+      "template": "GenericList",
+      "fields": [
+        {
+          "name": "ShortDescription",
+          "xml": "<Field Type=\"Text\" DisplayName=\"Short Description\" StaticName=\"ShortDescription\" Name=\"ShortDescription\" MaxLength=\"255\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "LongDescription",
+          "xml": "<Field Type=\"Note\" DisplayName=\"Long Description\" StaticName=\"LongDescription\" Name=\"LongDescription\" NumLines=\"10\" RichText=\"FALSE\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "AgentUrl",
+          "xml": "<Field Type=\"Text\" DisplayName=\"Agent URL\" StaticName=\"AgentUrl\" Name=\"AgentUrl\" MaxLength=\"1024\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "Department",
+          "xml": "<Field Type=\"Choice\" DisplayName=\"Department\" StaticName=\"Department\" Name=\"Department\" Group=\"Adoption Arcade\"><CHOICES><CHOICE>Community shared</CHOICE><CHOICE>IT</CHOICE><CHOICE>HR</CHOICE><CHOICE>Sales</CHOICE><CHOICE>Marketing</CHOICE><CHOICE>Finance</CHOICE><CHOICE>Operations</CHOICE><CHOICE>Customer Service</CHOICE><CHOICE>Other</CHOICE></CHOICES><Default>Community shared</Default></Field>"
+        },
+        {
+          "name": "Tags",
+          "xml": "<Field Type=\"Note\" DisplayName=\"Tags\" StaticName=\"Tags\" Name=\"Tags\" NumLines=\"4\" RichText=\"FALSE\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "Requirements",
+          "xml": "<Field Type=\"Note\" DisplayName=\"Requirements\" StaticName=\"Requirements\" Name=\"Requirements\" NumLines=\"8\" RichText=\"FALSE\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "SamplePrompts",
+          "xml": "<Field Type=\"Note\" DisplayName=\"Sample Prompts\" StaticName=\"SamplePrompts\" Name=\"SamplePrompts\" NumLines=\"8\" RichText=\"FALSE\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "IsOfficial",
+          "xml": "<Field Type=\"Boolean\" DisplayName=\"Is Official\" StaticName=\"IsOfficial\" Name=\"IsOfficial\" Default=\"0\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "CreatedByUpn",
+          "xml": "<Field Type=\"Text\" DisplayName=\"Created By UPN\" StaticName=\"CreatedByUpn\" Name=\"CreatedByUpn\" MaxLength=\"255\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "CreatedByName",
+          "xml": "<Field Type=\"Text\" DisplayName=\"Created By Name\" StaticName=\"CreatedByName\" Name=\"CreatedByName\" MaxLength=\"255\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "CreatedAt",
+          "xml": "<Field Type=\"DateTime\" DisplayName=\"Created At\" StaticName=\"CreatedAt\" Name=\"CreatedAt\" Format=\"DateTime\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "UpdatedAt",
+          "xml": "<Field Type=\"DateTime\" DisplayName=\"Updated At\" StaticName=\"UpdatedAt\" Name=\"UpdatedAt\" Format=\"DateTime\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "IconUrl",
+          "xml": "<Field Type=\"Text\" DisplayName=\"Icon URL\" StaticName=\"IconUrl\" Name=\"IconUrl\" MaxLength=\"1024\" Group=\"Adoption Arcade\" />"
+        }
+      ]
+    },
+    {
+      "title": "UseCases",
+      "description": "Adoption Arcade use case metadata",
+      "template": "GenericList",
+      "fields": [
+        {
+          "name": "Summary",
+          "xml": "<Field Type=\"Text\" DisplayName=\"Summary\" StaticName=\"Summary\" Name=\"Summary\" MaxLength=\"255\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "Problem",
+          "xml": "<Field Type=\"Note\" DisplayName=\"Problem\" StaticName=\"Problem\" Name=\"Problem\" NumLines=\"10\" RichText=\"FALSE\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "Solution",
+          "xml": "<Field Type=\"Note\" DisplayName=\"Solution\" StaticName=\"Solution\" Name=\"Solution\" NumLines=\"10\" RichText=\"FALSE\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "Impact",
+          "xml": "<Field Type=\"Note\" DisplayName=\"Impact\" StaticName=\"Impact\" Name=\"Impact\" NumLines=\"8\" RichText=\"FALSE\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "Department",
+          "xml": "<Field Type=\"Choice\" DisplayName=\"Department\" StaticName=\"Department\" Name=\"Department\" Group=\"Adoption Arcade\"><CHOICES><CHOICE>General</CHOICE><CHOICE>Sales</CHOICE><CHOICE>Marketing</CHOICE><CHOICE>Finance</CHOICE><CHOICE>HR</CHOICE><CHOICE>IT</CHOICE><CHOICE>Operations</CHOICE><CHOICE>Legal</CHOICE><CHOICE>Customer Service</CHOICE></CHOICES><Default>General</Default></Field>"
+        },
+        {
+          "name": "Tags",
+          "xml": "<Field Type=\"Note\" DisplayName=\"Tags\" StaticName=\"Tags\" Name=\"Tags\" NumLines=\"4\" RichText=\"FALSE\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "CreatedByUpn",
+          "xml": "<Field Type=\"Text\" DisplayName=\"Created By UPN\" StaticName=\"CreatedByUpn\" Name=\"CreatedByUpn\" MaxLength=\"255\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "CreatedByName",
+          "xml": "<Field Type=\"Text\" DisplayName=\"Created By Name\" StaticName=\"CreatedByName\" Name=\"CreatedByName\" MaxLength=\"255\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "CreatedAt",
+          "xml": "<Field Type=\"DateTime\" DisplayName=\"Created At\" StaticName=\"CreatedAt\" Name=\"CreatedAt\" Format=\"DateTime\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "UpdatedAt",
+          "xml": "<Field Type=\"DateTime\" DisplayName=\"Updated At\" StaticName=\"UpdatedAt\" Name=\"UpdatedAt\" Format=\"DateTime\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "UpvoteCount",
+          "xml": "<Field Type=\"Number\" DisplayName=\"Upvote Count\" StaticName=\"UpvoteCount\" Name=\"UpvoteCount\" Min=\"0\" Decimals=\"0\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "VotersUpn",
+          "xml": "<Field Type=\"Note\" DisplayName=\"Voters UPN\" StaticName=\"VotersUpn\" Name=\"VotersUpn\" NumLines=\"4\" RichText=\"FALSE\" Group=\"Adoption Arcade\" />"
+        }
+      ]
+    },
+    {
+      "title": "AdminSettings",
+      "description": "Adoption Arcade admin settings",
+      "template": "GenericList",
+      "fields": [
+        {
+          "name": "Key",
+          "xml": "<Field Type=\"Text\" DisplayName=\"Key\" StaticName=\"Key\" Name=\"Key\" MaxLength=\"255\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "Value",
+          "xml": "<Field Type=\"Note\" DisplayName=\"Value\" StaticName=\"Value\" Name=\"Value\" NumLines=\"6\" RichText=\"FALSE\" Group=\"Adoption Arcade\" />"
+        }
+      ],
+      "seed": [
+        {
+          "key": "defaultPromptImageUrl",
+          "value": "/prompt-default.png"
+        },
+        {
+          "key": "defaultAgentImageUrl",
+          "value": "/default-agent.jpg"
+        },
+        {
+          "key": "departments",
+          "value": "[\"Community shared\",\"IT\",\"HR\",\"Sales\",\"Marketing\",\"Finance\",\"Operations\",\"Customer Service\",\"Other\"]"
+        },
+        {
+          "key": "apps",
+          "value": "[\"General\",\"Teams\",\"Outlook\",\"SharePoint\",\"Word\",\"Excel\",\"PowerPoint\",\"OneNote\",\"Copilot\"]"
+        }
+      ]
+    }
+  ],
+  "libraries": [
+    {
+      "title": "Attachments",
+      "description": "Attachment files for prompts, agents, and use cases",
+      "template": "DocumentLibrary",
+      "folders": [
+        "Prompts",
+        "Agents",
+        "UseCases"
+      ]
+    }
+  ]
+}
