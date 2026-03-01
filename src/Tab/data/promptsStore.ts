@@ -70,6 +70,11 @@ function withDefaults(prompt: PromptRecord): PromptRecord {
         ? prompt.votedByUpns
         : []
   );
+  const savedByUpns = normalizeUpnList(
+    Array.isArray(prompt.savedByUpns)
+      ? prompt.savedByUpns
+      : []
+  );
 
   const computedVotes =
     typeof prompt.votes === "number"
@@ -96,6 +101,7 @@ function withDefaults(prompt: PromptRecord): PromptRecord {
     votersUpn,
     votedByUpns: votersUpn,
     voteCount: votes,
+    savedByUpns,
   };
 }
 
@@ -207,6 +213,7 @@ export function addPrompt(prompt: PromptRecord): PromptRecord {
         ? prompt.votedByUpns
         : [],
     votedByUpns: Array.isArray(prompt.votedByUpns) ? prompt.votedByUpns : [],
+    savedByUpns: Array.isArray(prompt.savedByUpns) ? prompt.savedByUpns : [],
   });
 
   const next = [created, ...readAll()];
@@ -313,6 +320,49 @@ export function upvotePrompt(promptId: string, upn: string): PromptRecord | null
 
 export function votePrompt(promptId: string, voterUpn: string): PromptRecord | null {
   return togglePromptVote(promptId, voterUpn);
+}
+
+export function toggleSavePrompt(promptId: string, upn: string): PromptRecord | null {
+  const saverKey = upn.trim().toLowerCase();
+  if (!saverKey) return null;
+
+  const saverValue = upn.trim();
+  const now = new Date().toISOString();
+  let updatedPrompt: PromptRecord | null = null;
+
+  const updated = readAll().map((prompt) => {
+    if (prompt.id !== promptId) return prompt;
+
+    const currentSaved = normalizeUpnList(Array.isArray(prompt.savedByUpns) ? prompt.savedByUpns : []);
+    const alreadySaved = currentSaved.some((value) => value.toLowerCase() === saverKey);
+    const nextSaved = alreadySaved
+      ? currentSaved.filter((value) => value.toLowerCase() !== saverKey)
+      : [...currentSaved, saverValue];
+
+    updatedPrompt = {
+      ...prompt,
+      savedByUpns: nextSaved,
+      updatedAt: now,
+    };
+
+    return updatedPrompt;
+  });
+
+  if (!updatedPrompt) return null;
+  writeAll(updated);
+  notify();
+  return updatedPrompt;
+}
+
+export function getSavedPrompts(upn: string): PromptRecord[] {
+  const saverKey = upn.trim().toLowerCase();
+  if (!saverKey) return [];
+
+  return listPrompts().filter((prompt) =>
+    (Array.isArray(prompt.savedByUpns) ? prompt.savedByUpns : []).some(
+      (value) => value.trim().toLowerCase() === saverKey
+    )
+  );
 }
 
 export function seedPromptsIfEmpty(seed: PromptRecord[]) {

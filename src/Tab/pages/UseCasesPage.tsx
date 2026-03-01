@@ -8,8 +8,8 @@ import { UseCaseRecord } from "../models/useCase";
 
 type Dest = "hub" | "understanding" | "submit" | "mine" | "all";
 
-export default function UseCasesPage() {
-  const [dest, setDest] = React.useState<Dest>("hub");
+export default function UseCasesPage(props?: { initialDest?: Dest }) {
+  const [dest, setDest] = React.useState<Dest>(props?.initialDest ?? "hub");
   const [editingUseCase, setEditingUseCase] = React.useState<UseCaseRecord | null>(null);
 
   if (dest === "understanding") return <UnderstandingUseCasesPage onBack={() => setDest("hub")} />;

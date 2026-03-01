@@ -13,6 +13,7 @@ import {
   addPrompt,
   deletePrompt as deletePromptFromStore,
   getAllPrompts,
+  toggleSavePrompt,
   updatePromptUsage,
   updatePrompt as updatePromptInStore,
   upvotePrompt,
@@ -299,7 +300,7 @@ export default function PromptsPage() {
     setStatusIntent("success");
   }
 
-  function toLocalPromptRecord(apiPrompt: PromptRecord, form: SubmitForm): PromptRecord {
+  function toLocalPromptRecord(apiPrompt: PromptRecord, form: SubmitForm, existingPrompt?: PromptRecord): PromptRecord {
     const createdByUpn = (apiPrompt.createdByUpn || "").trim() || "unknown@unknown";
     const createdByName = (apiPrompt.createdByName || "").trim() || "Unknown";
     const author = resolvePromptAuthor(apiPrompt.author, createdByName, createdByUpn);
@@ -324,13 +325,30 @@ export default function PromptsPage() {
         ? apiPrompt.votersUpn
         : Array.isArray(apiPrompt.votedByUpns)
           ? apiPrompt.votedByUpns
-          : [],
+          : existingPrompt?.votersUpn || [],
       votedByUpns: Array.isArray(apiPrompt.votedByUpns) ? apiPrompt.votedByUpns : [],
+      savedByUpns: Array.isArray(apiPrompt.savedByUpns) ? apiPrompt.savedByUpns : existingPrompt?.savedByUpns || [],
       tags: Array.isArray(apiPrompt.tags) ? apiPrompt.tags : [],
       attachments: Array.isArray(apiPrompt.attachments) ? apiPrompt.attachments : [],
       createdAt: apiPrompt.createdAt || new Date().toISOString(),
       updatedAt: apiPrompt.updatedAt || new Date().toISOString(),
     };
+  }
+
+  function toggleSave(prompt: PromptRecord) {
+    const updated = toggleSavePrompt(prompt.id, currentUser.upn);
+    if (!updated) {
+      setStatusMessage("Could not update bookmark right now.");
+      setStatusIntent("error");
+      return;
+    }
+
+    const currentUpn = currentUser.upn.trim().toLowerCase();
+    const isNowSaved = Array.isArray(updated.savedByUpns)
+      && updated.savedByUpns.some((upn) => upn.trim().toLowerCase() === currentUpn);
+
+    setStatusMessage(isNowSaved ? "Prompt bookmarked." : "Prompt removed from bookmarks.");
+    setStatusIntent("success");
   }
 
   async function uploadPendingAttachments(promptId: string, files: File[]) {
@@ -518,6 +536,9 @@ export default function PromptsPage() {
 
       const saved = payload as PromptRecord;
       const savedId = saved.id || editPromptId || uid();
+      const existingPrompt = isEditMode
+        ? prompts.find((prompt) => prompt.id === savedId || prompt.id === editPromptId)
+        : undefined;
       const { uploadedCount, failedCount } =
         savedId && form.attachments.length > 0
           ? await uploadPendingAttachments(savedId, form.attachments)
@@ -528,7 +549,8 @@ export default function PromptsPage() {
           ...saved,
           id: savedId,
         },
-        form
+        form,
+        existingPrompt
       );
 
       if (isEditMode) {
@@ -605,6 +627,7 @@ export default function PromptsPage() {
             onShare={sharePrompt}
             onDetails={(item) => setSelectedPrompt(item)}
             onUpvote={upvote}
+            onToggleSave={toggleSave}
             onEdit={openEditPromptDialog}
             onDelete={onDeletePrompt}
           />
@@ -619,6 +642,7 @@ export default function PromptsPage() {
         }}
         onCopy={copyPrompt}
         onShare={sharePrompt}
+        onToggleSave={toggleSave}
         onEdit={openEditPromptDialog}
         onDelete={onDeletePrompt}
       />

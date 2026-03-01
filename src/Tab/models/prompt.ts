@@ -35,6 +35,7 @@ export type PromptRecord = {
   votes: number;
   votersUpn: string[];
   votedByUpns: string[];
+  savedByUpns?: string[];
   tags: string[];
   examples?: string[];
   coverImageUrl?: string;

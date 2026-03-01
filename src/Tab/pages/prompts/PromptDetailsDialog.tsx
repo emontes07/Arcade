@@ -22,6 +22,7 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   onCopy: (prompt: PromptRecord) => void | Promise<void>;
   onShare: (prompt: PromptRecord) => void | Promise<void>;
+  onToggleSave: (prompt: PromptRecord) => void | Promise<void>;
   onEdit: (prompt: PromptRecord) => void;
   onDelete: (prompt: PromptRecord) => void | Promise<void>;
 };
@@ -345,6 +346,10 @@ export default function PromptDetailsDialog(props: Props) {
   const ownerUpn = (prompt.createdByUpn || "").trim().toLowerCase();
   const currentUpn = (currentUser.upn || "").trim().toLowerCase();
   const canManage = !!ownerUpn && !!currentUpn && ownerUpn === currentUpn;
+  const savedByUpns = Array.isArray(prompt.savedByUpns) ? prompt.savedByUpns : [];
+  const isBookmarked =
+    !!currentUpn &&
+    savedByUpns.some((upn) => (upn || "").trim().toLowerCase() === currentUpn);
 
   return (
     <Dialog
@@ -434,6 +439,9 @@ export default function PromptDetailsDialog(props: Props) {
                     </Button>
                     <Button appearance="secondary" onClick={() => props.onShare(prompt)}>
                       Share
+                    </Button>
+                    <Button appearance="secondary" onClick={() => props.onToggleSave(prompt)}>
+                      {isBookmarked ? "Bookmarked" : "Bookmark"}
                     </Button>
                     {canManage && (
                       <Button appearance="secondary" onClick={() => props.onEdit(prompt)}>

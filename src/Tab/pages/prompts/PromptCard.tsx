@@ -91,6 +91,7 @@ type Props = {
   onShare: (prompt: PromptRecord) => void | Promise<void>;
   onDetails: (prompt: PromptRecord) => void;
   onUpvote: (prompt: PromptRecord) => void;
+  onToggleSave: (prompt: PromptRecord) => void;
   onEdit: (prompt: PromptRecord) => void;
   onDelete: (prompt: PromptRecord) => void | Promise<void>;
 };
@@ -146,6 +147,9 @@ export default function PromptCard(props: Props) {
   const currentUpn = props.currentUserUpn.trim().toLowerCase();
   const alreadyVoted =
     !!currentUpn && voters.some((upn) => upn.trim().toLowerCase() === currentUpn);
+  const savedBy = Array.isArray(prompt.savedByUpns) ? prompt.savedByUpns : [];
+  const alreadySaved =
+    !!currentUpn && savedBy.some((upn) => upn.trim().toLowerCase() === currentUpn);
   const authorLabel = getPromptAuthorLabel(prompt);
   const imageSrc = getPromptImageSrc(prompt);
   const canManage = isPromptOwner(prompt, props.currentUserUpn);
@@ -202,6 +206,9 @@ export default function PromptCard(props: Props) {
         </Button>
         <Button appearance="secondary" onClick={() => props.onCopy(prompt)}>
           Copy
+        </Button>
+        <Button appearance="secondary" onClick={() => props.onToggleSave(prompt)}>
+          {alreadySaved ? "Bookmarked" : "Bookmark"}
         </Button>
         <Button appearance="primary" onClick={() => props.onShare(prompt)}>
           Share

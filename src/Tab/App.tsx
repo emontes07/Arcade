@@ -27,6 +27,7 @@ import {
 
 type PageKey = "home" | "profile" | "agents" | "submitagent" | "prompts" | "usecases";
 type ThemeMode = "light" | "dark";
+type UseCasesStartDest = "hub" | "mine";
 
 const useStyles = makeStyles({
   root: {
@@ -70,6 +71,15 @@ export default function App(props: { themeMode: ThemeMode; onToggleTheme: () => 
   const styles = useStyles();
   const [page, setPage] = React.useState<PageKey>("home");
   const [useCasesNavEpoch, setUseCasesNavEpoch] = React.useState(0);
+  const [useCasesStartDest, setUseCasesStartDest] = React.useState<UseCasesStartDest>("hub");
+
+  function navigateTo(nextPage: PageKey, options?: { useCasesDest?: UseCasesStartDest }) {
+    setPage(nextPage);
+    if (nextPage === "usecases") {
+      setUseCasesStartDest(options?.useCasesDest ?? "hub");
+      setUseCasesNavEpoch((value) => value + 1);
+    }
+  }
 
   return (
     <div className={styles.root}>
@@ -86,10 +96,7 @@ export default function App(props: { themeMode: ThemeMode; onToggleTheme: () => 
             selectedValue={page}
             onTabSelect={(_, data) => {
               const nextPage = data.value as PageKey;
-              setPage(nextPage);
-              if (nextPage === "usecases") {
-                setUseCasesNavEpoch((value) => value + 1);
-              }
+              navigateTo(nextPage, nextPage === "usecases" ? { useCasesDest: "hub" } : undefined);
             }}
             vertical
             appearance="transparent"
@@ -114,6 +121,7 @@ export default function App(props: { themeMode: ThemeMode; onToggleTheme: () => 
               icon={<ClipboardTaskRegular />}
               onClick={() => {
                 if (page === "usecases") {
+                  setUseCasesStartDest("hub");
                   setUseCasesNavEpoch((value) => value + 1);
                 }
               }}
@@ -129,11 +137,31 @@ export default function App(props: { themeMode: ThemeMode; onToggleTheme: () => 
           {page === "home" && (
             <HomePage themeMode={props.themeMode} onToggleTheme={props.onToggleTheme} />
           )}
-          {page === "profile" && <ProfilePage />}
+          {page === "profile" && (
+            <ProfilePage
+              onNavigate={(target) => {
+                if (target === "prompts") {
+                  navigateTo("prompts");
+                  return;
+                }
+                if (target === "agents") {
+                  navigateTo("agents");
+                  return;
+                }
+                if (target === "usecasesMine") {
+                  navigateTo("usecases", { useCasesDest: "mine" });
+                  return;
+                }
+                navigateTo("usecases", { useCasesDest: "hub" });
+              }}
+            />
+          )}
           {page === "agents" && <AgentsPage />}
           {page === "submitagent" && <SubmitAgentPage />}
           {page === "prompts" && <PromptsPage />}
-          {page === "usecases" && <UseCasesPage key={`usecases-${useCasesNavEpoch}`} />}
+          {page === "usecases" && (
+            <UseCasesPage key={`usecases-${useCasesNavEpoch}`} initialDest={useCasesStartDest} />
+          )}
         </div>
       </main>
 
