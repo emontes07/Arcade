@@ -26,6 +26,7 @@ import PromptCard from "./prompts/PromptCard";
 import PromptDetailsDialog from "./prompts/PromptDetailsDialog";
 import PromptSubmitDialog from "./prompts/PromptSubmitDialog";
 import PromptEmptyState from "./prompts/PromptEmptyState";
+import { normalizeTag, normalizeTags } from "../data/tagNormalization";
 
 const PREFERENCES_KEY = "adoptionArcade.prompts.filters.v1";
 const ALL_APP_FILTER = "all";
@@ -35,6 +36,8 @@ type SubmitForm = {
   team: string;
   title: string;
   promptText: string;
+  tags: string[];
+  customTagText: string;
   coverImageUrl: string;
   attachments: File[];
 };
@@ -51,6 +54,8 @@ const EMPTY_SUBMIT_FORM: SubmitForm = {
   team: "",
   title: "",
   promptText: "",
+  tags: [],
+  customTagText: "",
   coverImageUrl: "",
   attachments: [],
 };
@@ -76,6 +81,14 @@ function resolvePromptAuthor(author?: string, createdByName?: string, createdByU
   }
 
   return "Unknown";
+}
+
+function normalizePromptTagInputs(tags: unknown[]): string[] {
+  return normalizeTags(
+    (Array.isArray(tags) ? tags : [])
+      .map((tag) => (typeof tag === "string" ? tag : String(tag ?? "")))
+      .map((tag) => normalizeTag(tag))
+  );
 }
 
 function loadPreferences(): PromptPreferences {
@@ -193,6 +206,10 @@ export default function PromptsPage() {
     () => ["All", ...Array.from(new Set(prompts.map((prompt) => prompt.team))).sort()],
     [prompts]
   );
+  const suggestedTags = React.useMemo(() => {
+    const tags = prompts.flatMap((prompt) => prompt.tags || []);
+    return normalizeTags(tags).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  }, [prompts]);
 
   const filtered = React.useMemo(() => {
     const q = normalize(debouncedQuery);
@@ -328,7 +345,9 @@ export default function PromptsPage() {
           : existingPrompt?.votersUpn || [],
       votedByUpns: Array.isArray(apiPrompt.votedByUpns) ? apiPrompt.votedByUpns : [],
       savedByUpns: Array.isArray(apiPrompt.savedByUpns) ? apiPrompt.savedByUpns : existingPrompt?.savedByUpns || [],
-      tags: Array.isArray(apiPrompt.tags) ? apiPrompt.tags : [],
+      tags: Array.isArray(apiPrompt.tags)
+        ? normalizePromptTagInputs(apiPrompt.tags)
+        : normalizePromptTagInputs(form.tags || []),
       attachments: Array.isArray(apiPrompt.attachments) ? apiPrompt.attachments : [],
       createdAt: apiPrompt.createdAt || new Date().toISOString(),
       updatedAt: apiPrompt.updatedAt || new Date().toISOString(),
@@ -408,6 +427,8 @@ export default function PromptsPage() {
       team: prompt.team || "",
       title: prompt.title || "",
       promptText: prompt.text || "",
+      tags: normalizePromptTagInputs(prompt.tags || []),
+      customTagText: "",
       coverImageUrl: prompt.coverImageUrl || "",
       attachments: [],
     });
@@ -433,6 +454,16 @@ export default function PromptsPage() {
       if (!response.ok) {
         const payload = (await response.json().catch(() => null)) as ApiErrorPayload | null;
         const responseError = payload && typeof payload.error === "string" ? payload.error : "";
+        if (response.status === 404) {
+          deletePromptFromStore(prompt.id);
+          setSelectedPrompt((current) => (current?.id === prompt.id ? null : current));
+          if (editingPromptId === prompt.id) {
+            closeSubmitDialog();
+          }
+          setStatusMessage("Prompt deleted.");
+          setStatusIntent("success");
+          return;
+        }
         setStatusMessage(responseError || "Could not delete this prompt right now.");
         setStatusIntent("error");
         return;
@@ -453,6 +484,7 @@ export default function PromptsPage() {
 
   async function submitPrompt() {
     const form = submitForm;
+    const normalizedTags = normalizePromptTagInputs(form.tags || []);
     if (!form.app.trim() || !form.team.trim() || !form.title.trim() || !form.promptText.trim()) {
       setStatusMessage("Please fill all required fields.");
       setStatusIntent("error");
@@ -475,6 +507,12 @@ export default function PromptsPage() {
       }
     }
 
+    const existingPrompt = isEditMode
+      ? prompts.find((prompt) => prompt.id === editingPromptId)
+      : undefined;
+    const createdByUpn = (existingPrompt?.createdByUpn || currentUser.upn || "").trim();
+    const createdByName = (existingPrompt?.createdByName || currentUser.name || currentUser.upn || "").trim();
+
     try {
       const editPromptId = editingPromptId || "";
       const response = await fetch(
@@ -487,17 +525,14 @@ export default function PromptsPage() {
             promptText: form.promptText.trim(),
             app: form.app.trim(),
             team: form.team.trim(),
+            tags: normalizedTags,
+            createdByUpn,
+            createdByName,
             ...(isEditMode
               ? { coverImageUrl: form.coverImageUrl || "" }
               : form.coverImageUrl
                 ? { coverImageUrl: form.coverImageUrl }
                 : {}),
-            ...(!isEditMode
-              ? {
-                  createdByUpn: currentUser.upn,
-                  createdByName: currentUser.name,
-                }
-              : {}),
           }),
         }
       );
@@ -513,10 +548,31 @@ export default function PromptsPage() {
             ? payload.error
             : "";
 
+        if (isEditMode && response.status === 404 && existingPrompt) {
+          const locallyUpdated: PromptRecord = {
+            ...existingPrompt,
+            title: form.title.trim(),
+            text: form.promptText.trim(),
+            promptText: form.promptText.trim(),
+            app: form.app.trim(),
+            team: form.team.trim(),
+            tags: normalizedTags,
+            coverImageUrl: form.coverImageUrl || undefined,
+            updatedAt: new Date().toISOString(),
+          };
+          updatePromptInStore(locallyUpdated);
+          closeSubmitDialog();
+          setStatusMessage("Prompt updated.");
+          setStatusIntent("success");
+          return;
+        }
+
         if (response.status === 413) {
           setStatusMessage("The selected cover image is too large. Please choose a smaller image.");
         } else if (responseError === "Validation failed") {
           setStatusMessage("Please choose app/department and add title/prompt text, then try again.");
+        } else if (responseError) {
+          setStatusMessage(responseError);
         } else {
           setStatusMessage(
             isEditMode ? "Could not update prompt right now. Please try again." : "Could not submit prompt right now. Please try again."
@@ -548,6 +604,7 @@ export default function PromptsPage() {
         {
           ...saved,
           id: savedId,
+          tags: Array.isArray(saved.tags) ? saved.tags : normalizedTags,
         },
         form,
         existingPrompt
@@ -651,6 +708,7 @@ export default function PromptsPage() {
         open={showSubmit}
         mode={submitMode}
         values={submitForm}
+        suggestedTags={suggestedTags}
         onOpenChange={(open) => {
           if (!open) {
             closeSubmitDialog();

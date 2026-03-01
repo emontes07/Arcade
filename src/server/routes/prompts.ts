@@ -242,18 +242,36 @@ function toNonEmptyString(value: unknown): string {
 }
 
 function toTags(value: unknown): string[] {
+  const seen = new Set<string>();
+
+  const add = (raw: unknown, output: string[]) => {
+    const text =
+      typeof raw === "string"
+        ? raw
+        : raw && typeof raw === "object" && "value" in raw
+          ? String((raw as { value?: unknown }).value ?? "")
+          : raw && typeof raw === "object" && "text" in raw
+            ? String((raw as { text?: unknown }).text ?? "")
+            : String(raw ?? "");
+    const tag = text.trim();
+    const key = tag.toLowerCase();
+    if (!tag || seen.has(key)) return;
+    seen.add(key);
+    output.push(tag);
+  };
+
   if (Array.isArray(value)) {
-    return value
-      .filter((item): item is string => typeof item === "string")
-      .map((item) => item.trim())
-      .filter(Boolean);
+    const output: string[] = [];
+    value.forEach((item) => add(item, output));
+    return output;
   }
 
   if (typeof value === "string") {
-    return value
+    const output: string[] = [];
+    value
       .split(",")
-      .map((item) => item.trim())
-      .filter(Boolean);
+      .forEach((item) => add(item, output));
+    return output;
   }
 
   return [];

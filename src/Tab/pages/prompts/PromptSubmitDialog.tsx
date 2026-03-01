@@ -10,11 +10,13 @@ import {
   Dropdown,
   Field,
   Input,
+  makeStyles,
   Option,
   Text,
   Textarea,
 } from "@fluentui/react-components";
 import { APP_OPTIONS, DEPARTMENT_OPTIONS } from "../../../data/taxonomy";
+import { normalizeTag, normalizeTags } from "../../data/tagNormalization";
 import defaultPromptImage from "../../assets/prompt-default.png";
 
 const COVER_IMAGE_TYPES = new Set([
@@ -31,6 +33,8 @@ type SubmitValues = {
   team: string;
   title: string;
   promptText: string;
+  tags: string[];
+  customTagText: string;
   coverImageUrl: string;
   attachments: File[];
 };
@@ -42,9 +46,44 @@ type Props = {
   onChange: (values: SubmitValues) => void;
   onSubmit: () => void;
   mode?: "create" | "edit";
+  suggestedTags?: string[];
 };
 
+const useStyles = makeStyles({
+  tagsField: {
+    display: "grid",
+    gap: "8px",
+  },
+  tagsCustomRow: {
+    display: "flex",
+    gap: "8px",
+    alignItems: "center",
+    flexWrap: "wrap",
+  },
+  tagChips: {
+    display: "flex",
+    gap: "8px",
+    flexWrap: "wrap",
+  },
+  tagChip: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "6px",
+    padding: "4px 8px",
+    borderRadius: "999px",
+    backgroundColor: "#eaf3ff",
+    color: "#0f6cbd",
+    fontSize: "12px",
+  },
+  removeTagButton: {
+    minWidth: "auto",
+    padding: "0 2px",
+    lineHeight: 1,
+  },
+});
+
 export default function PromptSubmitDialog(props: Props) {
+  const styles = useStyles();
   const { values } = props;
   const mode = props.mode ?? "create";
   const isEdit = mode === "edit";
@@ -58,8 +97,33 @@ export default function PromptSubmitDialog(props: Props) {
     !values.title.trim() ||
     !values.promptText.trim();
 
+  function setValues(patch: Partial<SubmitValues>) {
+    props.onChange({ ...values, ...patch });
+  }
+
   function setField<K extends keyof SubmitValues>(key: K, value: SubmitValues[K]) {
-    props.onChange({ ...values, [key]: value });
+    setValues({ [key]: value } as Partial<SubmitValues>);
+  }
+
+  function toTagStrings(items: unknown[]): string[] {
+    return items
+      .map((item) => (typeof item === "string" ? item : String(item ?? "")))
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+
+  function setTags(nextTags: unknown[]) {
+    setField("tags", normalizeTags(toTagStrings(nextTags)));
+  }
+
+  function addCustomTag() {
+    const nextTag = normalizeTag(values.customTagText);
+    if (!nextTag) return;
+
+    setValues({
+      tags: normalizeTags([...values.tags, nextTag]),
+      customTagText: "",
+    });
   }
 
   function estimateDataUrlBytes(dataUrl: string): number {
@@ -189,6 +253,11 @@ export default function PromptSubmitDialog(props: Props) {
     );
   }
 
+  const selectableTags = React.useMemo(
+    () => normalizeTags([...(props.suggestedTags || []), ...values.tags]),
+    [props.suggestedTags, values.tags]
+  );
+
   return (
     <Dialog open={props.open} onOpenChange={(_, data) => props.onOpenChange(data.open)}>
       <DialogSurface className="prompt-submit-dialog">
@@ -271,6 +340,55 @@ export default function PromptSubmitDialog(props: Props) {
                   onChange={(_, data) => setField("promptText", data.value)}
                   resize="vertical"
                 />
+              </Field>
+              <Field label="Tags">
+                <div className={styles.tagsField}>
+                  <Dropdown
+                    multiselect
+                    selectedOptions={values.tags}
+                    placeholder="Select one or more tags"
+                    onOptionSelect={(_, data) => setTags(data.selectedOptions || [])}
+                  >
+                    {selectableTags.map((tag) => (
+                      <Option key={tag} value={tag}>
+                        {tag}
+                      </Option>
+                    ))}
+                  </Dropdown>
+                  <div className={styles.tagsCustomRow}>
+                    <Input
+                      value={values.customTagText}
+                      onChange={(_, data) => setField("customTagText", data.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          addCustomTag();
+                        }
+                      }}
+                      placeholder="Add custom tag"
+                    />
+                    <Button appearance="secondary" onClick={addCustomTag}>
+                      Add tag
+                    </Button>
+                  </div>
+
+                  <div className={styles.tagChips}>
+                    {values.tags.map((tag) => (
+                      <span key={tag} className={styles.tagChip}>
+                        {tag}
+                        <Button
+                          className={styles.removeTagButton}
+                          appearance="transparent"
+                          size="small"
+                          onClick={() => setTags(values.tags.filter((item) => item !== tag))}
+                          aria-label={`Remove ${tag}`}
+                        >
+                          x
+                        </Button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
               </Field>
               <Field label="Attachments (images/PDF)">
                 <div className="prompt-submit-attachments">
