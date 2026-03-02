@@ -766,6 +766,7 @@ export default function PromptsPage() {
           payload && typeof payload === "object" && !Array.isArray(payload) && typeof payload.error === "string"
             ? payload.error
             : "";
+        const normalizedResponseError = responseError.trim().toLowerCase();
 
         if (isEditMode && response.status === 404 && existingPrompt) {
           const locallyUpdated: PromptRecord = {
@@ -787,8 +788,14 @@ export default function PromptsPage() {
           return;
         }
 
-        if (response.status === 413) {
-          setStatusMessage("Cover image too large after compression. Please choose another image.");
+        if (
+          response.status === 413
+          || normalizedResponseError.includes("cover image too large")
+          || normalizedResponseError.includes("compressed under 1.5mb")
+        ) {
+          setStatusMessage(
+            responseError || "Cover image too large (max 1.5MB). Please choose a smaller image."
+          );
         } else if (
           providerModeFromResponse === "sharepoint"
           || isSharePointFailure(responseError)
@@ -885,8 +892,13 @@ export default function PromptsPage() {
         submitMode,
         promptId: editingPromptId,
       });
-      if (message.includes("quota") || message.includes("storage")) {
-        setStatusMessage("Cover image too large after compression. Please choose another image.");
+      if (
+        message.includes("cover image too large")
+        || message.includes("compressed under 1.5mb")
+        || message.includes("quota")
+        || message.includes("storage")
+      ) {
+        setStatusMessage("Cover image too large (max 1.5MB). Please choose a smaller image.");
       } else if (dataProviderMode === "sharepoint" || isSharePointFailure(message)) {
         setStatusMessage(SHAREPOINT_WRITE_ERROR_MESSAGE);
       } else {

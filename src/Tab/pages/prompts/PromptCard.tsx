@@ -68,18 +68,16 @@ const useStyles = makeStyles({
   promptPreview: {
     maxHeight: "88px",
     overflow: "hidden",
-    flex: "0 0 auto",
   },
   promptPreviewText: {
-    whiteSpace: "normal",
-    overflowWrap: "anywhere",
-    wordBreak: "break-word",
-    minWidth: 0,
     display: "-webkit-box",
     WebkitBoxOrient: "vertical",
     WebkitLineClamp: 4,
     overflow: "hidden",
     lineHeight: "22px",
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+    wordBreak: "break-word",
   },
   tags: {
     display: "flex",
@@ -127,6 +125,13 @@ function getPromptImageSrc(prompt: PromptRecord, defaultPromptImageUrl?: string)
   return (defaultPromptImageUrl || "").trim() || defaultPromptImage;
 }
 
+function getPreviewText(text: string): string {
+  return (text || "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 function isPromptOwner(prompt: PromptRecord, currentUserUpn: string): boolean {
   const ownerUpn = (prompt.createdByUpn || "").trim().toLowerCase();
   const viewerUpn = (currentUserUpn || "").trim().toLowerCase();
@@ -151,6 +156,7 @@ export default function PromptCard(props: Props) {
   const authorLabel = getPromptAuthorLabel(prompt);
   const imageSrc = getPromptImageSrc(prompt, props.defaultPromptImageUrl);
   const canManage = isPromptOwner(prompt, props.currentUserUpn);
+  const previewText = getPreviewText(prompt.text);
 
   return (
     <Card className={styles.card}>
@@ -185,9 +191,9 @@ export default function PromptCard(props: Props) {
       </div>
 
       <div className={styles.promptPreview}>
-        <Text block className={styles.promptPreviewText}>
-          {prompt.text}
-        </Text>
+        <div className={styles.promptPreviewText} title={previewText}>
+          {previewText}
+        </div>
       </div>
 
       <div className={styles.tags}>

@@ -22,7 +22,7 @@ const ATTACHMENTS_LIBRARY_NAME = "Attachments";
 const ATTACHMENT_URLS_FIELD = "AttachmentUrls";
 const MAX_HERO_IMAGE_BYTES = 1_500_000;
 const ALLOWED_HERO_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp"]);
-const HERO_IMAGE_TOO_LARGE_MESSAGE = "Cover image too large after compression. Please choose another image.";
+const HERO_IMAGE_TOO_LARGE_MESSAGE = "Cover image too large (max 1.5MB). Please choose a smaller image.";
 
 function makeProviderError(message: string, code = "PROVIDER_ERROR"): Error & { code: string } {
   const error = new Error(message) as Error & { code: string };
