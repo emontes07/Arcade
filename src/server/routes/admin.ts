@@ -15,8 +15,13 @@ type ResolvedUser = {
 };
 
 type UpdateSettingBody = {
-  key?: unknown;
-  value?: unknown;
+  key?: unknown; // Backward-compatible payload support.
+  value?: unknown; // Backward-compatible payload support.
+  departments?: unknown;
+  apps?: unknown;
+  defaultPromptImageUrl?: unknown;
+  defaultAgentImageUrl?: unknown;
+  appIcons?: unknown;
 };
 
 function toText(value: unknown): string {
@@ -59,6 +64,84 @@ function normalizeValueInput(value: unknown): string | string[] {
   return "";
 }
 
+function normalizeStringList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item ?? "").trim()).filter(Boolean);
+  }
+
+  if (typeof value === "string") {
+    return value
+      .split(/\r?\n|,/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+
+  return [];
+}
+
+function normalizeIconMapInput(value: unknown): Record<string, string> {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .map(([key, icon]) => [key.trim(), toText(icon).toLowerCase()] as const)
+        .filter(([key, icon]) => !!key && !!icon)
+    );
+  }
+
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (!text) return {};
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      return normalizeIconMapInput(parsed);
+    } catch {
+      return {};
+    }
+  }
+
+  return {};
+}
+
+function normalizeSettingsUpdate(body: UpdateSettingBody): Partial<AdminSettingsRecord> {
+  if (body.key && isSupportedAdminSettingKey(toText(body.key))) {
+    const key = toText(body.key);
+    const value =
+      key === "appIcons"
+        ? normalizeIconMapInput(body.value)
+        : normalizeValueInput(body.value);
+    return { [key]: value } as Partial<AdminSettingsRecord>;
+  }
+
+  const patch: Partial<AdminSettingsRecord> = {};
+
+  if (typeof body.defaultPromptImageUrl !== "undefined") {
+    patch.defaultPromptImageUrl = toText(body.defaultPromptImageUrl);
+  }
+  if (typeof body.defaultAgentImageUrl !== "undefined") {
+    patch.defaultAgentImageUrl = toText(body.defaultAgentImageUrl);
+  }
+  if (typeof body.apps !== "undefined") {
+    patch.apps = normalizeStringList(body.apps);
+  }
+  if (typeof body.departments !== "undefined") {
+    patch.departments = normalizeStringList(body.departments);
+  }
+  if (typeof body.appIcons !== "undefined") {
+    patch.appIcons = normalizeIconMapInput(body.appIcons);
+  }
+
+  return patch;
+}
+
+function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const me = resolveRequestUser(req);
+  if (!me.isAdmin) {
+    return res.status(403).json({ error: "Access denied" });
+  }
+  res.locals.me = me;
+  return next();
+}
+
 export function registerAdminRoutes(ex: any, mode: ProviderMode) {
   const router = express.Router();
   const provider = getAdminSettingsProvider(mode);
@@ -70,7 +153,7 @@ export function registerAdminRoutes(ex: any, mode: ProviderMode) {
     return res.status(200).json(me);
   });
 
-  router.get("/admin/settings", async (_req, res) => {
+  router.get("/settings", async (_req, res) => {
     try {
       const settings = await provider.getSettings();
       return res.status(200).json(settings);
@@ -80,20 +163,25 @@ export function registerAdminRoutes(ex: any, mode: ProviderMode) {
     }
   });
 
-  router.post("/admin/settings", async (req, res) => {
-    const me = resolveRequestUser(req);
-    if (!me.isAdmin) {
-      return res.status(403).json({ error: "Access denied" });
+  router.get("/admin/settings", requireAdmin, async (_req, res) => {
+    try {
+      const settings = await provider.getSettings();
+      return res.status(200).json(settings);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to load admin settings";
+      return res.status(500).json({ error: message });
     }
+  });
 
+  router.post("/admin/settings", requireAdmin, async (req, res) => {
     const body = (req.body || {}) as UpdateSettingBody;
-    const key = toText(body.key);
-    if (!key || !isSupportedAdminSettingKey(key)) {
-      return res.status(400).json({ error: "Invalid setting key" });
+    const patch = normalizeSettingsUpdate(body);
+    if (Object.keys(patch).length === 0) {
+      return res.status(400).json({ error: "No valid settings provided" });
     }
 
     try {
-      const updated = await provider.updateSetting(key, normalizeValueInput(body.value));
+      const updated = await provider.updateSettings(patch);
       return res.status(200).json(updated);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to update admin setting";

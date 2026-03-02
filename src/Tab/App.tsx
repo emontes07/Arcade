@@ -106,12 +106,6 @@ export default function App(props: { themeMode: ThemeMode; onToggleTheme: () => 
     };
   }, [currentUser.name, currentUser.upn]);
 
-  React.useEffect(() => {
-    if (!isAdmin && page === "admin") {
-      setPage("home");
-    }
-  }, [isAdmin, page]);
-
   function navigateTo(nextPage: PageKey, options?: { useCasesDest?: UseCasesStartDest }) {
     setPage(nextPage);
     if (nextPage === "usecases") {

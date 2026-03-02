@@ -20,6 +20,7 @@ type Props = {
   open: boolean;
   prompt: PromptRecord | null;
   defaultPromptImageUrl?: string;
+  appIcons?: Record<string, string>;
   onOpenChange: (open: boolean) => void;
   onCopy: (prompt: PromptRecord) => void | Promise<void>;
   onShare: (prompt: PromptRecord) => void | Promise<void>;
@@ -366,7 +367,7 @@ export default function PromptDetailsDialog(props: Props) {
           <DialogTitle>
             <span className="prompt-details-title">
               <span className="prompt-app-icon" aria-hidden="true">
-                {getAppIcon(prompt.app)}
+                {getAppIcon(prompt.app, props.appIcons)}
               </span>
               <span className="prompt-details-title-text">{prompt.title}</span>
             </span>

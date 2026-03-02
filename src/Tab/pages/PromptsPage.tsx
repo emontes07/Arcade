@@ -7,7 +7,6 @@ import {
 } from "@fluentui/react-components";
 import * as microsoftTeams from "@microsoft/teams-js";
 import { PromptPreferences, PromptRecord, PromptSort } from "../models/prompt";
-import { APP_CATALOG, normalizeAppKey } from "../data/appCatalog";
 import { PROMPTS_SEED } from "../data/promptsSeed";
 import {
   addPrompt,
@@ -27,7 +26,7 @@ import PromptCard from "./prompts/PromptCard";
 import PromptDetailsDialog from "./prompts/PromptDetailsDialog";
 import PromptSubmitDialog from "./prompts/PromptSubmitDialog";
 import PromptEmptyState from "./prompts/PromptEmptyState";
-import { normalizeTag, normalizeTags } from "../../data/taxonomy";
+import { normalizeLabel, normalizeTag, normalizeTags } from "../../data/taxonomy";
 
 const PREFERENCES_KEY = "adoptionArcade.prompts.filters.v1";
 const ALL_APP_FILTER = "all";
@@ -65,6 +64,11 @@ function normalize(value: string): string {
   return value.trim().toLowerCase();
 }
 
+function normalizeAppFilterValue(value: string): string {
+  const normalized = normalizeLabel(value || "");
+  return (normalized || "General").toLowerCase();
+}
+
 function isPromptOwner(prompt: PromptRecord, currentUserUpn: string): boolean {
   const ownerUpn = (prompt.createdByUpn || "").trim().toLowerCase();
   const viewerUpn = (currentUserUpn || "").trim().toLowerCase();
@@ -100,10 +104,11 @@ function loadPreferences(): PromptPreferences {
     const sortBy: PromptSort =
       parsed.sortBy === "recent" || parsed.sortBy === "top" ? parsed.sortBy : "popular";
     const rawAppFilter = typeof parsed.appFilter === "string" ? parsed.appFilter : ALL_APP_FILTER;
+    const rawAppFilterKey = rawAppFilter.trim().toLowerCase();
     const appFilter =
-      rawAppFilter === "All" || rawAppFilter === ALL_APP_FILTER
+      rawAppFilter === ALL_APP_FILTER || rawAppFilterKey === "all" || rawAppFilterKey.startsWith("all ")
         ? ALL_APP_FILTER
-        : normalizeAppKey(rawAppFilter);
+        : normalizeAppFilterValue(rawAppFilter);
 
     return {
       query: typeof parsed.query === "string" ? parsed.query : "",
@@ -238,17 +243,19 @@ export default function PromptsPage() {
 
   const apps = React.useMemo(
     () => {
-      const keys = Array.from(new Set(prompts.map((prompt) => normalizeAppKey(prompt.app))));
-      const sorted = keys.sort((a, b) => APP_CATALOG[a].label.localeCompare(APP_CATALOG[b].label));
+      const configuredApps = Array.isArray(appSettings.apps) && appSettings.apps.length > 0
+        ? appSettings.apps
+        : ["General"];
+      const normalizedOptions = configuredApps.map((app) => ({
+        value: normalizeAppFilterValue(app),
+        label: normalizeLabel(app) || "General",
+      }));
       return [
         { value: ALL_APP_FILTER, label: "All apps" },
-        ...sorted.map((key) => ({
-          value: key,
-          label: APP_CATALOG[key].label,
-        })),
+        ...normalizedOptions,
       ];
     },
-    [prompts]
+    [appSettings.apps]
   );
   const teams = React.useMemo(
     () => ["All", ...Array.from(new Set(prompts.map((prompt) => prompt.team))).sort()],
@@ -264,7 +271,7 @@ export default function PromptsPage() {
     let items = prompts.slice();
 
     if (appFilter !== ALL_APP_FILTER) {
-      items = items.filter((item) => normalizeAppKey(item.app) === appFilter);
+      items = items.filter((item) => normalizeAppFilterValue(item.app) === appFilter);
     }
 
     if (teamFilter !== "All") {
@@ -913,6 +920,7 @@ export default function PromptsPage() {
             prompt={prompt}
             currentUserUpn={currentUser.upn}
             defaultPromptImageUrl={appSettings.defaultPromptImageUrl}
+            appIcons={appSettings.appIcons}
             onCopy={copyPrompt}
             onShare={sharePrompt}
             onDetails={(item) => setSelectedPrompt(item)}
@@ -928,6 +936,7 @@ export default function PromptsPage() {
         open={!!selectedPrompt}
         prompt={selectedPrompt}
         defaultPromptImageUrl={appSettings.defaultPromptImageUrl}
+        appIcons={appSettings.appIcons}
         onOpenChange={(open) => {
           if (!open) setSelectedPrompt(null);
         }}

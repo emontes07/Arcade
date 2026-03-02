@@ -1,7 +1,6 @@
 import {
   AGENT_DEPARTMENT_OPTIONS,
   PROMPT_APP_OPTIONS,
-  dedupeTags,
   normalizeLabel,
 } from "../../data/taxonomy";
 import { graphFetch } from "../sharepoint/graphClient";
@@ -12,16 +11,29 @@ export type AdminSettingsRecord = {
   defaultAgentImageUrl: string;
   departments: string[];
   apps: string[];
+  appIcons: Record<string, string>;
 };
 
 type ProviderMode = "local" | "sharepoint";
 
 const ADMIN_SETTINGS_LIST = "AdminSettings";
+const DEFAULT_APP_ICON_MAP: Record<string, string> = {
+  General: "generic",
+  Teams: "teams",
+  Outlook: "outlook",
+  SharePoint: "sharepoint",
+  Word: "word",
+  Excel: "excel",
+  PowerPoint: "powerpoint",
+  OneNote: "onenote",
+  Copilot: "copilot",
+};
 const DEFAULT_SETTINGS: AdminSettingsRecord = {
   defaultPromptImageUrl: "/prompt-default.png",
   defaultAgentImageUrl: "/default-agent.jpg",
   departments: AGENT_DEPARTMENT_OPTIONS.slice(),
   apps: PROMPT_APP_OPTIONS.slice(),
+  appIcons: { ...DEFAULT_APP_ICON_MAP },
 };
 
 const ALLOWED_SETTINGS_KEYS = new Set<keyof AdminSettingsRecord>([
@@ -29,6 +41,7 @@ const ALLOWED_SETTINGS_KEYS = new Set<keyof AdminSettingsRecord>([
   "defaultAgentImageUrl",
   "departments",
   "apps",
+  "appIcons",
 ]);
 
 let localSettingsState: AdminSettingsRecord = {
@@ -73,22 +86,77 @@ function parseStringArray(raw: unknown): string[] {
   return dedupeList(text.split(/[,\n]+/));
 }
 
+function parseIconMap(raw: unknown): Record<string, string> {
+  let payload: unknown = raw;
+  if (typeof raw === "string") {
+    const text = raw.trim();
+    if (!text) return {};
+    if (text.startsWith("{") && text.endsWith("}")) {
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        return {};
+      }
+    } else {
+      return {};
+    }
+  }
+
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return {};
+  }
+
+  const entries = Object.entries(payload as Record<string, unknown>);
+  const normalized: Record<string, string> = {};
+
+  for (const [appName, iconKeyRaw] of entries) {
+    const appKey = normalizeLabel(appName);
+    const iconKey = toText(iconKeyRaw).toLowerCase();
+    if (!appKey || !iconKey) continue;
+    normalized[appKey] = iconKey;
+  }
+
+  return normalized;
+}
+
+function normalizeIconMap(input: Record<string, string>, apps: string[]): Record<string, string> {
+  const merged: Record<string, string> = {
+    ...DEFAULT_APP_ICON_MAP,
+    ...input,
+  };
+
+  const normalized: Record<string, string> = {};
+  for (const app of apps) {
+    const appName = normalizeLabel(app);
+    if (!appName) continue;
+    normalized[appName] = toText(merged[appName]).toLowerCase() || "generic";
+  }
+  return normalized;
+}
+
 function normalizeSettings(input: Partial<AdminSettingsRecord>): AdminSettingsRecord {
   const departments = parseStringArray(input.departments || []);
   const apps = parseStringArray(input.apps || []);
+  const appIcons = parseIconMap(input.appIcons || {});
 
   return {
     defaultPromptImageUrl: toText(input.defaultPromptImageUrl) || DEFAULT_SETTINGS.defaultPromptImageUrl,
     defaultAgentImageUrl: toText(input.defaultAgentImageUrl) || DEFAULT_SETTINGS.defaultAgentImageUrl,
     departments: departments.length > 0 ? departments : DEFAULT_SETTINGS.departments,
     apps: apps.length > 0 ? apps : DEFAULT_SETTINGS.apps,
+    appIcons: normalizeIconMap(appIcons, apps.length > 0 ? apps : DEFAULT_SETTINGS.apps),
   };
 }
 
 function serializeSettingValue(key: keyof AdminSettingsRecord, value: string | string[]): string {
   if (key === "departments" || key === "apps") {
     const listValue = Array.isArray(value) ? value : parseStringArray(value);
-    return JSON.stringify(dedupeTags(listValue));
+    return JSON.stringify(dedupeList(listValue));
+  }
+
+  if (key === "appIcons") {
+    const iconMap = parseIconMap(value);
+    return JSON.stringify(iconMap);
   }
 
   return toText(Array.isArray(value) ? value[0] : value);
@@ -102,7 +170,7 @@ type AdminListItem = {
 
 type IAdminSettingsProvider = {
   getSettings: () => Promise<AdminSettingsRecord>;
-  updateSetting: (key: keyof AdminSettingsRecord, value: string | string[]) => Promise<AdminSettingsRecord>;
+  updateSettings: (partial: Partial<AdminSettingsRecord>) => Promise<AdminSettingsRecord>;
 };
 
 class LocalAdminSettingsProvider implements IAdminSettingsProvider {
@@ -110,22 +178,28 @@ class LocalAdminSettingsProvider implements IAdminSettingsProvider {
     return normalizeSettings(localSettingsState);
   }
 
-  async updateSetting(
-    key: keyof AdminSettingsRecord,
-    value: string | string[]
-  ): Promise<AdminSettingsRecord> {
-    if (!ALLOWED_SETTINGS_KEYS.has(key)) {
-      throw new Error(`Unsupported setting key: ${key}`);
+  async updateSettings(partial: Partial<AdminSettingsRecord>): Promise<AdminSettingsRecord> {
+    const keys = Object.keys(partial) as Array<keyof AdminSettingsRecord>;
+    for (const key of keys) {
+      if (!ALLOWED_SETTINGS_KEYS.has(key)) {
+        throw new Error(`Unsupported setting key: ${key}`);
+      }
     }
 
-    const serialized = serializeSettingValue(key, value);
     const next: Partial<AdminSettingsRecord> = {
       ...localSettingsState,
     };
-    if (key === "departments" || key === "apps") {
-      next[key] = parseStringArray(serialized);
-    } else {
-      next[key] = serialized;
+    for (const key of keys) {
+      const rawValue = partial[key];
+      if (typeof rawValue === "undefined") continue;
+      const serialized = serializeSettingValue(key, rawValue as string | string[]);
+      if (key === "departments" || key === "apps") {
+        next[key] = parseStringArray(serialized);
+      } else if (key === "appIcons") {
+        next[key] = parseIconMap(serialized);
+      } else {
+        next[key] = serialized;
+      }
     }
     localSettingsState = normalizeSettings(next);
     return localSettingsState;
@@ -170,42 +244,52 @@ class SharePointAdminSettingsProvider implements IAdminSettingsProvider {
       defaultAgentImageUrl: map.get("defaultagentimageurl"),
       departments: parseStringArray(map.get("departments")),
       apps: parseStringArray(map.get("apps")),
+      appIcons: parseIconMap(map.get("appicons")),
     });
   }
 
-  async updateSetting(
-    key: keyof AdminSettingsRecord,
-    value: string | string[]
-  ): Promise<AdminSettingsRecord> {
-    if (!ALLOWED_SETTINGS_KEYS.has(key)) {
-      throw new Error(`Unsupported setting key: ${key}`);
+  async updateSettings(partial: Partial<AdminSettingsRecord>): Promise<AdminSettingsRecord> {
+    const keys = (Object.keys(partial) as Array<keyof AdminSettingsRecord>)
+      .filter((key) => typeof partial[key] !== "undefined");
+    if (keys.length === 0) {
+      return this.getSettings();
     }
 
     const items = await this.listItems();
-    const existing = items.find((item) => item.key.trim().toLowerCase() === key.toLowerCase());
-    const serialized = serializeSettingValue(key, value);
     const { siteId, listId } = await this.getListContext();
 
-    if (existing) {
-      await graphFetch(`/sites/${siteId}/lists/${listId}/items/${encodeURIComponent(existing.id)}/fields`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          Title: key,
-          Key: key,
-          Value: serialized,
-        }),
-      });
-    } else {
-      await graphFetch(`/sites/${siteId}/lists/${listId}/items`, {
-        method: "POST",
-        body: JSON.stringify({
-          fields: {
+    const itemByKey = new Map<string, AdminListItem>();
+    for (const item of items) {
+      itemByKey.set(item.key.trim().toLowerCase(), item);
+    }
+
+    for (const key of keys) {
+      if (!ALLOWED_SETTINGS_KEYS.has(key)) {
+        throw new Error(`Unsupported setting key: ${key}`);
+      }
+      const serialized = serializeSettingValue(key, partial[key] as string | string[]);
+      const existing = itemByKey.get(key.toLowerCase());
+      if (existing) {
+        await graphFetch(`/sites/${siteId}/lists/${listId}/items/${encodeURIComponent(existing.id)}/fields`, {
+          method: "PATCH",
+          body: JSON.stringify({
             Title: key,
             Key: key,
             Value: serialized,
-          },
-        }),
-      });
+          }),
+        });
+      } else {
+        await graphFetch(`/sites/${siteId}/lists/${listId}/items`, {
+          method: "POST",
+          body: JSON.stringify({
+            fields: {
+              Title: key,
+              Key: key,
+              Value: serialized,
+            },
+          }),
+        });
+      }
     }
 
     return this.getSettings();

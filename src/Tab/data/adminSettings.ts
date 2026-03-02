@@ -5,6 +5,19 @@ export type AppSettings = {
   defaultAgentImageUrl: string;
   departments: string[];
   apps: string[];
+  appIcons: Record<string, string>;
+};
+
+const DEFAULT_APP_ICONS: Record<string, string> = {
+  General: "generic",
+  Teams: "teams",
+  Outlook: "outlook",
+  SharePoint: "sharepoint",
+  Word: "word",
+  Excel: "excel",
+  PowerPoint: "powerpoint",
+  OneNote: "onenote",
+  Copilot: "copilot",
 };
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -12,6 +25,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   defaultAgentImageUrl: "/default-agent.jpg",
   departments: AGENT_DEPARTMENT_OPTIONS.slice(),
   apps: PROMPT_APP_OPTIONS.slice(),
+  appIcons: { ...DEFAULT_APP_ICONS },
 };
 
 let cachedSettings: AppSettings = DEFAULT_SETTINGS;
@@ -39,15 +53,59 @@ function parseStringList(input: unknown): string[] {
   return dedupeTags(text.split(/[,\n]+/).map((item) => item.trim()).filter(Boolean));
 }
 
+function parseIconMap(input: unknown): Record<string, string> {
+  let payload: unknown = input;
+  if (typeof input === "string") {
+    const text = toText(input);
+    if (!text) return {};
+    if (text.startsWith("{") && text.endsWith("}")) {
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        return {};
+      }
+    } else {
+      return {};
+    }
+  }
+
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return {};
+  }
+
+  const normalized: Record<string, string> = {};
+  for (const [appName, iconKeyRaw] of Object.entries(payload as Record<string, unknown>)) {
+    const app = toText(appName);
+    const iconKey = toText(iconKeyRaw).toLowerCase();
+    if (!app || !iconKey) continue;
+    normalized[app] = iconKey;
+  }
+  return normalized;
+}
+
+function normalizeIconMap(input: Record<string, string>, apps: string[]): Record<string, string> {
+  const merged = { ...DEFAULT_APP_ICONS, ...input };
+  const normalized: Record<string, string> = {};
+  for (const app of apps) {
+    const appName = toText(app);
+    if (!appName) continue;
+    normalized[appName] = toText(merged[appName]).toLowerCase() || "generic";
+  }
+  return normalized;
+}
+
 export function normalizeAppSettings(input: Partial<AppSettings> | null | undefined): AppSettings {
   const departments = parseStringList(input?.departments);
   const apps = parseStringList(input?.apps);
+  const nextApps = apps.length > 0 ? apps : DEFAULT_SETTINGS.apps;
+  const appIcons = parseIconMap(input?.appIcons);
 
   return {
     defaultPromptImageUrl: toText(input?.defaultPromptImageUrl) || DEFAULT_SETTINGS.defaultPromptImageUrl,
     defaultAgentImageUrl: toText(input?.defaultAgentImageUrl) || DEFAULT_SETTINGS.defaultAgentImageUrl,
     departments: departments.length > 0 ? departments : DEFAULT_SETTINGS.departments,
-    apps: apps.length > 0 ? apps : DEFAULT_SETTINGS.apps,
+    apps: nextApps,
+    appIcons: normalizeIconMap(appIcons, nextApps),
   };
 }
 
@@ -61,7 +119,7 @@ export function getCachedAppSettings(): AppSettings {
 
 export async function fetchAppSettings(): Promise<AppSettings> {
   try {
-    const response = await fetch("/api/admin/settings");
+    const response = await fetch("/api/settings");
     if (!response.ok) {
       return cachedSettings;
     }

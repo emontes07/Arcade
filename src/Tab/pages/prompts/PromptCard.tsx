@@ -1,7 +1,6 @@
 import * as React from "react";
 import { Badge, Button, Card, Text, makeStyles, tokens } from "@fluentui/react-components";
 import { AttachmentRecord, PromptRecord } from "../../models/prompt";
-import { getAppCatalogEntry } from "../../data/appCatalog";
 import { getAppIcon } from "../../ui/appIcons";
 import defaultPromptImage from "../../assets/prompt-default.png";
 
@@ -88,6 +87,7 @@ type Props = {
   prompt: PromptRecord;
   currentUserUpn: string;
   defaultPromptImageUrl?: string;
+  appIcons?: Record<string, string>;
   onCopy: (prompt: PromptRecord) => void | Promise<void>;
   onShare: (prompt: PromptRecord) => void | Promise<void>;
   onDetails: (prompt: PromptRecord) => void;
@@ -139,7 +139,7 @@ function isPromptOwner(prompt: PromptRecord, currentUserUpn: string): boolean {
 export default function PromptCard(props: Props) {
   const styles = useStyles();
   const { prompt } = props;
-  const appEntry = getAppCatalogEntry(prompt.app);
+  const appLabel = (prompt.app || "").trim() || "General";
   const voters = Array.isArray(prompt.votersUpn)
     ? prompt.votersUpn
     : Array.isArray(prompt.votedByUpns)
@@ -173,12 +173,12 @@ export default function PromptCard(props: Props) {
           <div className={styles.titleBlock}>
             <div className={styles.titleRow}>
               <span className="prompt-app-icon" aria-hidden="true">
-                {getAppIcon(prompt.app)}
+                {getAppIcon(prompt.app, props.appIcons)}
               </span>
               <h3 className={styles.title}>{prompt.title}</h3>
             </div>
             <Text size={200} className={styles.meta}>
-              {appEntry.label} • {prompt.team} • by {authorLabel}
+              {appLabel} • {prompt.team} • by {authorLabel}
             </Text>
           </div>
         </div>
