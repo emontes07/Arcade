@@ -19,9 +19,10 @@ import {
   makeStyles,
 } from "@fluentui/react-components";
 import { addAgent, updateAgent } from "../data/agentsStore";
+import { useAppSettings } from "../hooks/useAppSettings";
 import { useCurrentUser } from "../hooks/useCurrentUser";
 import { AgentAttachmentRecord, AgentRecord } from "../models/agent";
-import { AGENT_DEPARTMENT_OPTIONS, AGENT_TAG_OPTIONS, COMMUNITY_DEPARTMENT, dedupeTags, normalizeTag } from "../../data/taxonomy";
+import { AGENT_TAG_OPTIONS, COMMUNITY_DEPARTMENT, dedupeTags, normalizeTag } from "../../data/taxonomy";
 
 type RequiredFieldKey = "name" | "short" | "agentUrl" | "tags";
 export type SubmitAgentMode = "create" | "edit";
@@ -306,6 +307,7 @@ export default function SubmitAgentPage({
 }: SubmitAgentPageProps) {
   const styles = useStyles();
   const currentUser = useCurrentUser();
+  const { settings: appSettings } = useAppSettings();
 
   const iconInputRef = React.useRef<HTMLInputElement>(null);
   const screenshotInputRef = React.useRef<HTMLInputElement>(null);
@@ -323,6 +325,15 @@ export default function SubmitAgentPage({
   const [statusIntent, setStatusIntent] = React.useState<"success" | "error">("success");
 
   const suggestedTags = React.useMemo(() => deriveSuggestedTags(), []);
+  const departmentOptions = React.useMemo(() => {
+    const source = appSettings.departments && appSettings.departments.length > 0
+      ? appSettings.departments
+      : [COMMUNITY_DEPARTMENT];
+    const withCommunity = source.some((item) => item.toLowerCase() === COMMUNITY_DEPARTMENT.toLowerCase())
+      ? source
+      : [COMMUNITY_DEPARTMENT, ...source];
+    return dedupeTagsCaseInsensitive(withCommunity);
+  }, [appSettings.departments]);
   const selectableTags = React.useMemo(
     () => dedupeTagsCaseInsensitive([...suggestedTags, ...form.tags]),
     [form.tags, suggestedTags]
@@ -670,7 +681,7 @@ export default function SubmitAgentPage({
                 value={form.department}
                 onChange={(event) => setField("department", event.target.value)}
               >
-                {AGENT_DEPARTMENT_OPTIONS.map((department) => (
+                {departmentOptions.map((department) => (
                   <option key={department} value={department}>
                     {department}
                   </option>

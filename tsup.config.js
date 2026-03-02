@@ -13,6 +13,7 @@ module.exports = {
   format: ["cjs", "esm"],
   entry: [
     "src/index.ts",
+    "src/server/routes/admin.ts",
     "src/server/routes/prompts.ts",
     "src/server/data/*.ts",
     "src/server/sharepoint/*.ts",

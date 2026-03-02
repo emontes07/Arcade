@@ -17,6 +17,7 @@ import {
 } from "@fluentui/react-components";
 import { AGENT_CATALOG, AgentCatalogItem } from "../data/appCatalog";
 import { getAllAgents, removeAgent, seedAgentsIfEmpty, subscribeAgents, updateAgent } from "../data/agentsStore";
+import { useAppSettings } from "../hooks/useAppSettings";
 import { useCurrentUser } from "../hooks/useCurrentUser";
 import { AgentAttachmentRecord, AgentRecord, AgentSource } from "../models/agent";
 import defaultAgentImage from "../assets/default-agent.jpg";
@@ -153,23 +154,32 @@ function sourceForAgent(agent: AgentRecord): AgentSource {
 
 function AgentCard({
   agent,
+  defaultAgentImageUrl,
   onOpenAgent,
   onOpenDetails,
   onCopyLink,
 }: {
   agent: AgentRecord;
+  defaultAgentImageUrl?: string;
   onOpenAgent: (agent: AgentRecord) => void;
   onOpenDetails: (agent: AgentRecord) => void;
   onCopyLink: (agent: AgentRecord) => void;
 }) {
-  const icon = agent.iconUrl || defaultAgentImage;
+  const icon = agent.iconUrl || defaultAgentImageUrl || defaultAgentImage;
   const isCommunity = sourceForAgent(agent) === "community";
   const displayTags = dedupeTags(agent.tags || []);
 
   return (
     <article className="agent-card" aria-labelledby={`agent-${agent.id}`}>
       <div className="agent-header">
-        <img className="agent-avatar" src={icon} alt="Agent thumbnail" />
+        <img
+          className="agent-avatar"
+          src={icon}
+          alt="Agent thumbnail"
+          onError={(event) => {
+            event.currentTarget.src = defaultAgentImage;
+          }}
+        />
         <div style={{ minWidth: 0 }}>
           <h3 id={`agent-${agent.id}`} className="agent-title">
             {agent.name}
@@ -210,6 +220,7 @@ function AgentCard({
 export default function AgentsPage() {
   const styles = useStyles();
   const currentUser = useCurrentUser();
+  const { settings: appSettings } = useAppSettings();
 
   const [agents, setAgents] = React.useState<AgentRecord[]>([]);
   const [selectedAgentId, setSelectedAgentId] = React.useState<string | null>(null);
@@ -264,9 +275,10 @@ export default function AgentsPage() {
     const normalizedFromAgents = agents
       .map((agent) => normalizeDepartment(agent.department))
       .filter(Boolean);
-    const merged = dedupeDepartments([...AGENT_DEPARTMENT_OPTIONS, ...normalizedFromAgents]);
+    const fromSettings = Array.isArray(appSettings.departments) ? appSettings.departments : [];
+    const merged = dedupeDepartments([...AGENT_DEPARTMENT_OPTIONS, ...fromSettings, ...normalizedFromAgents]);
     return ["all", ...merged.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))];
-  }, [agents]);
+  }, [agents, appSettings.departments]);
 
   const filteredAgents = React.useMemo(() => {
     const normalizedQuery = normalizeSearchText(query);
@@ -484,6 +496,7 @@ export default function AgentsPage() {
           <div key={agent.id} style={{ paddingBottom: 10 }}>
             <AgentCard
               agent={agent}
+              defaultAgentImageUrl={appSettings.defaultAgentImageUrl}
               onOpenAgent={openAgent}
               onOpenDetails={(item) => setSelectedAgentId(item.id)}
               onCopyLink={copyAgentLink}
@@ -495,6 +508,7 @@ export default function AgentsPage() {
       <AgentDetailsDialog
         open={!!selectedAgent}
         agent={selectedAgent}
+        defaultAgentImageUrl={appSettings.defaultAgentImageUrl}
         currentUser={currentUser}
         onClose={() => setSelectedAgentId(null)}
         onOpenAgent={openAgent}

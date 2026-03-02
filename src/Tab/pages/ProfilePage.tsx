@@ -16,6 +16,7 @@ import {
   tokens,
 } from "@fluentui/react-components";
 import { useCurrentUser } from "../hooks/useCurrentUser";
+import { useAppSettings } from "../hooks/useAppSettings";
 import { getProfile, subscribeProfile, upsertProfile } from "../data/profileStore";
 import {
   getAllPrompts,
@@ -209,6 +210,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 export default function ProfilePage(props: Props) {
   const styles = useStyles();
   const currentUser = useCurrentUser();
+  const { settings: appSettings } = useAppSettings();
   const displayName = normalizeDisplayName(currentUser.name, currentUser.upn);
 
   const [bio, setBio] = React.useState("");
@@ -695,6 +697,7 @@ export default function ProfilePage(props: Props) {
       <PromptDetailsDialog
         open={!!selectedPrompt}
         prompt={selectedPrompt}
+        defaultPromptImageUrl={appSettings.defaultPromptImageUrl}
         onOpenChange={(open) => {
           if (!open) setSelectedPrompt(null);
         }}
@@ -708,6 +711,7 @@ export default function ProfilePage(props: Props) {
       <AgentDetailsDialog
         open={!!selectedAgent}
         agent={selectedAgent}
+        defaultAgentImageUrl={appSettings.defaultAgentImageUrl}
         currentUser={currentUser}
         onClose={() => setSelectedAgent(null)}
         onOpenAgent={openAgent}

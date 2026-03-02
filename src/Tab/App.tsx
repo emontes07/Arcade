@@ -5,6 +5,8 @@ import AgentsPage from "./pages/AgentsPage";
 import SubmitAgentPage from "./pages/SubmitAgentPage";
 import PromptsPage from "./pages/PromptsPage";
 import UseCasesPage from "./pages/UseCasesPage";
+import AdminPage from "./pages/AdminPage";
+import { useCurrentUser } from "./hooks/useCurrentUser";
 
 import {
   Title1,
@@ -22,10 +24,11 @@ import {
   ClipboardTaskRegular,
   HomeRegular,
   AgentsAddRegular,
+  SettingsRegular,
 } from "@fluentui/react-icons";
 
 
-type PageKey = "home" | "profile" | "agents" | "submitagent" | "prompts" | "usecases";
+type PageKey = "home" | "profile" | "agents" | "submitagent" | "prompts" | "usecases" | "admin";
 type ThemeMode = "light" | "dark";
 type UseCasesStartDest = "hub" | "mine";
 
@@ -69,9 +72,45 @@ const useStyles = makeStyles({
 
 export default function App(props: { themeMode: ThemeMode; onToggleTheme: () => void }) {
   const styles = useStyles();
+  const currentUser = useCurrentUser();
   const [page, setPage] = React.useState<PageKey>("home");
   const [useCasesNavEpoch, setUseCasesNavEpoch] = React.useState(0);
   const [useCasesStartDest, setUseCasesStartDest] = React.useState<UseCasesStartDest>("hub");
+  const [isAdmin, setIsAdmin] = React.useState(false);
+
+  React.useEffect(() => {
+    let isActive = true;
+
+    async function loadMe() {
+      try {
+        const response = await fetch("/api/me", {
+          headers: {
+            "x-user-upn": currentUser.upn,
+            "x-user-name": currentUser.name,
+          },
+        });
+        if (!response.ok) return;
+        const payload = (await response.json().catch(() => null)) as { isAdmin?: unknown } | null;
+        if (!isActive) return;
+        setIsAdmin(payload?.isAdmin === true);
+      } catch {
+        if (isActive) {
+          setIsAdmin(false);
+        }
+      }
+    }
+
+    void loadMe();
+    return () => {
+      isActive = false;
+    };
+  }, [currentUser.name, currentUser.upn]);
+
+  React.useEffect(() => {
+    if (!isAdmin && page === "admin") {
+      setPage("home");
+    }
+  }, [isAdmin, page]);
 
   function navigateTo(nextPage: PageKey, options?: { useCasesDest?: UseCasesStartDest }) {
     setPage(nextPage);
@@ -128,6 +167,11 @@ export default function App(props: { themeMode: ThemeMode; onToggleTheme: () => 
             >
               Submit Use Case
             </Tab>
+            {isAdmin && (
+              <Tab value="admin" icon={<SettingsRegular />}>
+                Admin
+              </Tab>
+            )}
           </TabList>
         </div>
       </aside>
@@ -165,6 +209,13 @@ export default function App(props: { themeMode: ThemeMode; onToggleTheme: () => 
           {page === "prompts" && <PromptsPage />}
           {page === "usecases" && (
             <UseCasesPage key={`usecases-${useCasesNavEpoch}`} initialDest={useCasesStartDest} />
+          )}
+          {page === "admin" && (
+            <AdminPage
+              isAdmin={isAdmin}
+              currentUserUpn={currentUser.upn}
+              currentUserName={currentUser.name}
+            />
           )}
         </div>
       </main>

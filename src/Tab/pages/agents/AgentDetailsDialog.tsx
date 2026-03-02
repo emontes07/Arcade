@@ -166,6 +166,7 @@ function isImageAttachment(attachment: AgentAttachmentRecord): boolean {
 type AgentDetailsDialogProps = {
   open: boolean;
   agent: AgentRecord | null;
+  defaultAgentImageUrl?: string;
   currentUser: CurrentUser;
   onClose: () => void;
   onOpenAgent: (agent: AgentRecord) => void;
@@ -180,6 +181,7 @@ type AgentDetailsDialogProps = {
 export default function AgentDetailsDialog({
   open,
   agent,
+  defaultAgentImageUrl,
   currentUser,
   onClose,
   onOpenAgent,
@@ -203,7 +205,7 @@ export default function AgentDetailsDialog({
   }
 
   const screenshots = agent.screenshots.length > 0 ? agent.screenshots : [];
-  const fallbackHeroImage = agent.iconUrl || defaultAgentImage;
+  const fallbackHeroImage = agent.iconUrl || defaultAgentImageUrl || defaultAgentImage;
   const heroImage = screenshots[thumbIndex] || screenshots[0] || fallbackHeroImage;
   const galleryImages = screenshots.length > 0 ? screenshots : [fallbackHeroImage];
   const attachments = agent.attachments || [];
@@ -240,7 +242,14 @@ export default function AgentDetailsDialog({
           <DialogContent>
             <div className={styles.topGrid}>
               <div className={styles.mediaColumn}>
-                <img className={styles.heroImage} src={heroImage} alt={`${agent.name} preview`} />
+                <img
+                  className={styles.heroImage}
+                  src={heroImage}
+                  alt={`${agent.name} preview`}
+                  onError={(event) => {
+                    event.currentTarget.src = defaultAgentImage;
+                  }}
+                />
                 <div className={styles.thumbList}>
                   {galleryImages.map((screenshot, index) => (
                     <button
@@ -254,6 +263,9 @@ export default function AgentDetailsDialog({
                         className={styles.thumbImage}
                         src={screenshot}
                         alt={`${agent.name} screenshot ${index + 1}`}
+                        onError={(event) => {
+                          event.currentTarget.src = defaultAgentImage;
+                        }}
                       />
                     </button>
                   ))}

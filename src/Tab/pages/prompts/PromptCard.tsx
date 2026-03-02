@@ -87,6 +87,7 @@ const useStyles = makeStyles({
 type Props = {
   prompt: PromptRecord;
   currentUserUpn: string;
+  defaultPromptImageUrl?: string;
   onCopy: (prompt: PromptRecord) => void | Promise<void>;
   onShare: (prompt: PromptRecord) => void | Promise<void>;
   onDetails: (prompt: PromptRecord) => void;
@@ -119,14 +120,14 @@ function getAttachmentImageUrl(attachments: AttachmentRecord[] | undefined): str
   return imageAttachment?.url?.trim() || "";
 }
 
-function getPromptImageSrc(prompt: PromptRecord): string {
+function getPromptImageSrc(prompt: PromptRecord, defaultPromptImageUrl?: string): string {
   const coverImageUrl = (prompt.coverImageUrl || "").trim();
   if (coverImageUrl) return coverImageUrl;
 
   const attachmentImageUrl = getAttachmentImageUrl(prompt.attachments);
   if (attachmentImageUrl) return attachmentImageUrl;
 
-  return defaultPromptImage;
+  return (defaultPromptImageUrl || "").trim() || defaultPromptImage;
 }
 
 function isPromptOwner(prompt: PromptRecord, currentUserUpn: string): boolean {
@@ -151,7 +152,7 @@ export default function PromptCard(props: Props) {
   const alreadySaved =
     !!currentUpn && savedBy.some((upn) => upn.trim().toLowerCase() === currentUpn);
   const authorLabel = getPromptAuthorLabel(prompt);
-  const imageSrc = getPromptImageSrc(prompt);
+  const imageSrc = getPromptImageSrc(prompt, props.defaultPromptImageUrl);
   const canManage = isPromptOwner(prompt, props.currentUserUpn);
 
   return (

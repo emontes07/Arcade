@@ -19,6 +19,7 @@ import defaultPromptImage from "../../assets/prompt-default.png";
 type Props = {
   open: boolean;
   prompt: PromptRecord | null;
+  defaultPromptImageUrl?: string;
   onOpenChange: (open: boolean) => void;
   onCopy: (prompt: PromptRecord) => void | Promise<void>;
   onShare: (prompt: PromptRecord) => void | Promise<void>;
@@ -92,7 +93,11 @@ function getAttachmentImageUrl(attachments: AttachmentRecord[] | undefined): str
   return imageAttachment?.url?.trim() || "";
 }
 
-function getPromptImageSrc(prompt: PromptRecord, attachments: AttachmentRecord[] | undefined): string {
+function getPromptImageSrc(
+  prompt: PromptRecord,
+  attachments: AttachmentRecord[] | undefined,
+  defaultPromptImageUrl?: string
+): string {
   const coverImageUrl = (prompt.coverImageUrl || "").trim();
   if (coverImageUrl) return coverImageUrl;
 
@@ -102,7 +107,7 @@ function getPromptImageSrc(prompt: PromptRecord, attachments: AttachmentRecord[]
   const promptAttachmentImage = getAttachmentImageUrl(prompt.attachments);
   if (promptAttachmentImage) return promptAttachmentImage;
 
-  return defaultPromptImage;
+  return (defaultPromptImageUrl || "").trim() || defaultPromptImage;
 }
 
 function getApiError(payload: unknown): string {
@@ -342,7 +347,7 @@ export default function PromptDetailsDialog(props: Props) {
 
   const updatedLabel = formatDate(prompt.updatedAt || prompt.createdAt);
   const authorLabel = getPromptAuthorLabel(prompt);
-  const previewImageSrc = getPromptImageSrc(prompt, attachments);
+  const previewImageSrc = getPromptImageSrc(prompt, attachments, props.defaultPromptImageUrl);
   const ownerUpn = (prompt.createdByUpn || "").trim().toLowerCase();
   const currentUpn = (currentUser.upn || "").trim().toLowerCase();
   const canManage = !!ownerUpn && !!currentUpn && ownerUpn === currentUpn;
@@ -421,8 +426,13 @@ export default function PromptDetailsDialog(props: Props) {
                       alt={`${prompt.title} cover`}
                       loading="lazy"
                       onError={(event) => {
-                        if (event.currentTarget.dataset.fallbackApplied) return;
-                        event.currentTarget.dataset.fallbackApplied = "true";
+                        const fallbackUrl = (props.defaultPromptImageUrl || "").trim();
+                        const current = event.currentTarget.currentSrc || event.currentTarget.src;
+                        if (!event.currentTarget.dataset.fallbackApplied && fallbackUrl && !current.includes(fallbackUrl)) {
+                          event.currentTarget.dataset.fallbackApplied = "true";
+                          event.currentTarget.src = fallbackUrl;
+                          return;
+                        }
                         event.currentTarget.src = defaultPromptImage;
                       }}
                     />

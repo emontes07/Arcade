@@ -7,6 +7,7 @@ import { ConsoleLogger } from "@microsoft/teams.common/logging";
 import { DevtoolsPlugin } from "@microsoft/teams.dev";
 import { registerPromptsRoutes } from "./server/routes/prompts";
 import { getDataProviderMode } from "./server/data/providerFactory";
+import { registerAdminRoutes } from "./server/routes/admin";
 
 // Use require to avoid needing @types/express for d.ts builds
 const express: any = require("express");
@@ -49,6 +50,7 @@ fs.mkdirSync(uploadsDir, { recursive: true });
 
 const ex = (app.http as any).express;
 registerPromptsRoutes(ex);
+registerAdminRoutes(ex, getDataProviderMode());
 
 // Health check
 ex.get("/health", (_req: any, res: any) => {

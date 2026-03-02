@@ -21,6 +21,7 @@ import {
   subscribePrompts,
 } from "../data/promptsStore";
 import { useCurrentUser } from "../hooks/useCurrentUser";
+import { useAppSettings } from "../hooks/useAppSettings";
 import PromptToolbar from "./prompts/PromptToolbar";
 import PromptCard from "./prompts/PromptCard";
 import PromptDetailsDialog from "./prompts/PromptDetailsDialog";
@@ -160,6 +161,7 @@ function isUserCanceledShare(error: unknown): boolean {
 export default function PromptsPage() {
   const preferences = React.useMemo(loadPreferences, []);
   const currentUser = useCurrentUser();
+  const { settings: appSettings } = useAppSettings();
 
   const [query, setQuery] = React.useState(preferences.query);
   const [debouncedQuery, setDebouncedQuery] = React.useState(preferences.query);
@@ -910,6 +912,7 @@ export default function PromptsPage() {
             key={prompt.id}
             prompt={prompt}
             currentUserUpn={currentUser.upn}
+            defaultPromptImageUrl={appSettings.defaultPromptImageUrl}
             onCopy={copyPrompt}
             onShare={sharePrompt}
             onDetails={(item) => setSelectedPrompt(item)}
@@ -924,6 +927,7 @@ export default function PromptsPage() {
       <PromptDetailsDialog
         open={!!selectedPrompt}
         prompt={selectedPrompt}
+        defaultPromptImageUrl={appSettings.defaultPromptImageUrl}
         onOpenChange={(open) => {
           if (!open) setSelectedPrompt(null);
         }}
@@ -939,6 +943,8 @@ export default function PromptsPage() {
         mode={submitMode}
         values={submitForm}
         suggestedTags={suggestedTags}
+        appOptions={appSettings.apps}
+        departmentOptions={appSettings.departments}
         mediaUploadEnabled={true}
         onOpenChange={(open) => {
           if (!open) {

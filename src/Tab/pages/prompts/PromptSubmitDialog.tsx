@@ -48,6 +48,8 @@ type Props = {
   mode?: "create" | "edit";
   suggestedTags?: string[];
   mediaUploadEnabled?: boolean;
+  appOptions?: string[];
+  departmentOptions?: string[];
 };
 
 const useStyles = makeStyles({
@@ -270,6 +272,11 @@ export default function PromptSubmitDialog(props: Props) {
     () => normalizeTags([...(props.suggestedTags || []), ...values.tags]),
     [props.suggestedTags, values.tags]
   );
+  const appOptions = props.appOptions && props.appOptions.length > 0 ? props.appOptions : APP_OPTIONS;
+  const departmentOptions =
+    props.departmentOptions && props.departmentOptions.length > 0
+      ? props.departmentOptions
+      : DEPARTMENT_OPTIONS;
 
   return (
     <Dialog open={props.open} onOpenChange={(_, data) => props.onOpenChange(data.open)}>
@@ -285,7 +292,7 @@ export default function PromptSubmitDialog(props: Props) {
                   placeholder="Select app"
                   onOptionSelect={(_, data) => setField("app", data.optionValue ?? "")}
                 >
-                  {APP_OPTIONS.map((app) => (
+                  {appOptions.map((app) => (
                     <Option key={app} value={app}>
                       {app}
                     </Option>
@@ -299,7 +306,7 @@ export default function PromptSubmitDialog(props: Props) {
                   placeholder="Select department"
                   onOptionSelect={(_, data) => setField("team", data.optionValue ?? "")}
                 >
-                  {DEPARTMENT_OPTIONS.map((department) => (
+                  {departmentOptions.map((department) => (
                     <Option key={department} value={department}>
                       {department}
                     </Option>
