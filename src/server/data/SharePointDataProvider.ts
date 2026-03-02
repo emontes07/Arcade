@@ -20,9 +20,9 @@ type ParsedDataUrl = {
 
 const ATTACHMENTS_LIBRARY_NAME = "Attachments";
 const ATTACHMENT_URLS_FIELD = "AttachmentUrls";
-const MAX_HERO_IMAGE_BYTES = 2_000_000;
+const MAX_HERO_IMAGE_BYTES = 1_500_000;
 const ALLOWED_HERO_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp"]);
-const HERO_IMAGE_TOO_LARGE_MESSAGE = "Cover image is too large (max 2MB). Choose a smaller image.";
+const HERO_IMAGE_TOO_LARGE_MESSAGE = "Cover image too large after compression. Please choose another image.";
 
 function makeProviderError(message: string, code = "PROVIDER_ERROR"): Error & { code: string } {
   const error = new Error(message) as Error & { code: string };

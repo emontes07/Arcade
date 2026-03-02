@@ -788,7 +788,7 @@ export default function PromptsPage() {
         }
 
         if (response.status === 413) {
-          setStatusMessage("Cover image is too large (max 2MB). Choose a smaller image.");
+          setStatusMessage("Cover image too large after compression. Please choose another image.");
         } else if (
           providerModeFromResponse === "sharepoint"
           || isSharePointFailure(responseError)
@@ -886,7 +886,7 @@ export default function PromptsPage() {
         promptId: editingPromptId,
       });
       if (message.includes("quota") || message.includes("storage")) {
-        setStatusMessage("Cover image is too large (max 2MB). Choose a smaller image.");
+        setStatusMessage("Cover image too large after compression. Please choose another image.");
       } else if (dataProviderMode === "sharepoint" || isSharePointFailure(message)) {
         setStatusMessage(SHAREPOINT_WRITE_ERROR_MESSAGE);
       } else {

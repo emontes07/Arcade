@@ -21,11 +21,14 @@ import defaultPromptImage from "../../assets/prompt-default.png";
 const COVER_IMAGE_TYPES = new Set([
   "image/png",
   "image/jpeg",
+  "image/jpg",
   "image/webp",
 ]);
-const MAX_HERO_IMAGE_BYTES = 2_000_000;
-const HERO_IMAGE_TOO_LARGE_MESSAGE = "Cover image is too large (max 2MB). Choose a smaller image.";
-const MAX_COVER_DIMENSION_PX = 1280;
+const MAX_HERO_IMAGE_BYTES = 1_500_000;
+const HERO_IMAGE_TOO_LARGE_MESSAGE = "Cover image too large after compression. Please choose another image.";
+const HERO_MAX_WIDTH_PX = 1600;
+const HERO_MAX_HEIGHT_PX = 900;
+const HERO_QUALITY_STEPS = [0.82, 0.72, 0.62, 0.52, 0.45];
 
 type SubmitValues = {
   app: string;
@@ -131,14 +134,6 @@ export default function PromptSubmitDialog(props: Props) {
     });
   }
 
-  function estimateDataUrlBytes(dataUrl: string): number {
-    const commaIndex = dataUrl.indexOf(",");
-    if (commaIndex < 0) return dataUrl.length;
-    const base64 = dataUrl.slice(commaIndex + 1);
-    const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
-    return Math.floor((base64.length * 3) / 4) - padding;
-  }
-
   function loadImageFromFile(file: File): Promise<HTMLImageElement> {
     return new Promise((resolve, reject) => {
       const image = new Image();
@@ -155,6 +150,36 @@ export default function PromptSubmitDialog(props: Props) {
     });
   }
 
+  function getFittedSize(width: number, height: number): { width: number; height: number } {
+    if (!width || !height) return { width: HERO_MAX_WIDTH_PX, height: HERO_MAX_HEIGHT_PX };
+    const widthScale = HERO_MAX_WIDTH_PX / width;
+    const heightScale = HERO_MAX_HEIGHT_PX / height;
+    const scale = Math.min(1, widthScale, heightScale);
+    return {
+      width: Math.max(1, Math.round(width * scale)),
+      height: Math.max(1, Math.round(height * scale)),
+    };
+  }
+
+  function canvasToBlob(
+    canvas: HTMLCanvasElement,
+    type: string,
+    quality: number
+  ): Promise<Blob | null> {
+    return new Promise((resolve) => {
+      canvas.toBlob((blob) => resolve(blob), type, quality);
+    });
+  }
+
+  function blobToDataUrl(blob: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Could not read image."));
+      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+      reader.readAsDataURL(blob);
+    });
+  }
+
   async function compressCoverImageToDataUrl(file: File): Promise<string> {
     const image = await loadImageFromFile(file);
     const canvas = document.createElement("canvas");
@@ -163,41 +188,32 @@ export default function PromptSubmitDialog(props: Props) {
 
     const sourceWidth = image.naturalWidth || image.width;
     const sourceHeight = image.naturalHeight || image.height;
-    const maxSourceSide = Math.max(sourceWidth, sourceHeight);
-    const initialScale = maxSourceSide > MAX_COVER_DIMENSION_PX ? MAX_COVER_DIMENSION_PX / maxSourceSide : 1;
+    const fitted = getFittedSize(sourceWidth, sourceHeight);
+    canvas.width = fitted.width;
+    canvas.height = fitted.height;
+    context.clearRect(0, 0, fitted.width, fitted.height);
+    context.drawImage(image, 0, 0, fitted.width, fitted.height);
 
-    let targetWidth = Math.max(1, Math.round(sourceWidth * initialScale));
-    let targetHeight = Math.max(1, Math.round(sourceHeight * initialScale));
-
-    const qualities = [0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.25, 0.2];
-
-    for (let pass = 0; pass < 6; pass += 1) {
-      canvas.width = targetWidth;
-      canvas.height = targetHeight;
-      context.clearRect(0, 0, targetWidth, targetHeight);
-      context.drawImage(image, 0, 0, targetWidth, targetHeight);
-
-      for (const quality of qualities) {
-        const candidate = canvas.toDataURL("image/webp", quality);
-        if (estimateDataUrlBytes(candidate) <= MAX_HERO_IMAGE_BYTES) {
-          return candidate;
-        }
+    let fallbackBlob: Blob | null = null;
+    for (const quality of HERO_QUALITY_STEPS) {
+      const candidateBlob = await canvasToBlob(canvas, "image/jpeg", quality);
+      if (!candidateBlob) continue;
+      fallbackBlob = candidateBlob;
+      if (candidateBlob.size <= MAX_HERO_IMAGE_BYTES) {
+        const dataUrl = await blobToDataUrl(candidateBlob);
+        if (dataUrl) return dataUrl;
       }
-
-      targetWidth = Math.max(1, Math.round(targetWidth * 0.75));
-      targetHeight = Math.max(1, Math.round(targetHeight * 0.75));
     }
 
-    return canvas.toDataURL("image/webp", 0.3);
-  }
+    if (!fallbackBlob) {
+      throw new Error("Could not load image preview.");
+    }
 
-  function readFileAsDataUrl(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error("Could not read image."));
-      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
-      reader.readAsDataURL(file);
-    });
+    if (fallbackBlob.size > MAX_HERO_IMAGE_BYTES) {
+      throw new Error(HERO_IMAGE_TOO_LARGE_MESSAGE);
+    }
+
+    return blobToDataUrl(fallbackBlob);
   }
 
   async function onSelectCoverImage(event: React.ChangeEvent<HTMLInputElement>) {
@@ -216,32 +232,19 @@ export default function PromptSubmitDialog(props: Props) {
       return;
     }
 
-    if (file.size > MAX_HERO_IMAGE_BYTES) {
-      setCoverImageError(HERO_IMAGE_TOO_LARGE_MESSAGE);
-      props.onValidationMessage?.(HERO_IMAGE_TOO_LARGE_MESSAGE);
-      return;
-    }
-
     try {
-      const originalDataUrl = await readFileAsDataUrl(file);
-      const dataUrl =
-        estimateDataUrlBytes(originalDataUrl) > MAX_HERO_IMAGE_BYTES
-          ? await compressCoverImageToDataUrl(file)
-          : originalDataUrl;
+      const dataUrl = await compressCoverImageToDataUrl(file);
 
       if (!dataUrl) {
-        setCoverImageError("Could not load image preview.");
-        return;
-      }
-      if (estimateDataUrlBytes(dataUrl) > MAX_HERO_IMAGE_BYTES) {
-        setCoverImageError(HERO_IMAGE_TOO_LARGE_MESSAGE);
-        props.onValidationMessage?.(HERO_IMAGE_TOO_LARGE_MESSAGE);
+        const message = "Could not load image preview.";
+        setCoverImageError(message);
+        props.onValidationMessage?.(message);
         return;
       }
       setCoverImageError(null);
       setField("coverImageUrl", dataUrl);
-    } catch {
-      const message = "Could not load image preview.";
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : "Could not load image preview.";
       setCoverImageError(message);
       props.onValidationMessage?.(message);
     }
@@ -356,6 +359,9 @@ export default function PromptSubmitDialog(props: Props) {
                       Default image
                     </Text>
                   )}
+                  <Text size={200} className="prompt-submit-cover-caption">
+                    Images are automatically resized for best performance.
+                  </Text>
                   {coverImageError && (
                     <Text size={200} className="prompt-submit-cover-error">
                       {coverImageError}

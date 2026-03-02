@@ -65,7 +65,12 @@ const useStyles = makeStyles({
     flex: "0 0 auto",
     whiteSpace: "nowrap",
   },
-  promptText: {
+  promptPreview: {
+    maxHeight: "88px",
+    overflow: "hidden",
+    flex: "0 0 auto",
+  },
+  promptPreviewText: {
     whiteSpace: "normal",
     overflowWrap: "anywhere",
     wordBreak: "break-word",
@@ -75,7 +80,6 @@ const useStyles = makeStyles({
     WebkitLineClamp: 4,
     overflow: "hidden",
     lineHeight: "22px",
-    minHeight: "88px",
   },
   tags: {
     display: "flex",
@@ -180,7 +184,11 @@ export default function PromptCard(props: Props) {
         </Text>
       </div>
 
-      <Text className={styles.promptText}>{prompt.text}</Text>
+      <div className={styles.promptPreview}>
+        <Text block className={styles.promptPreviewText}>
+          {prompt.text}
+        </Text>
+      </div>
 
       <div className={styles.tags}>
         {prompt.tags.map((tag) => (
