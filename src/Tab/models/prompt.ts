@@ -40,6 +40,7 @@ export type PromptRecord = {
   examples?: string[];
   coverImageUrl?: string;
   coverImageSelected?: boolean;
+  isOfficial?: boolean;
   attachments?: AttachmentRecord[];
   updatedAt: string;
 
@@ -57,5 +58,6 @@ export type PromptPreferences = {
   query: string;
   appFilter: string;
   teamFilter: string;
+  officialFilter: "all" | "official";
   sortBy: PromptSort;
 };

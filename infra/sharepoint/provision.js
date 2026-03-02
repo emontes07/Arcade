@@ -19,6 +19,7 @@ const REQUIRED_PROMPTS_FIELDS = [
   "CreatedAt",
   "UpdatedAt",
   "UpvoteCount",
+  "IsOfficial",
   "UsageCount",
   "VotersUpn",
   "ArcadeId",

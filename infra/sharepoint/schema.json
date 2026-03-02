@@ -43,6 +43,10 @@
           "xml": "<Field Type=\"Number\" DisplayName=\"Upvote Count\" StaticName=\"UpvoteCount\" Name=\"UpvoteCount\" Min=\"0\" Decimals=\"0\" Default=\"0\" Group=\"Adoption Arcade\" />"
         },
         {
+          "name": "IsOfficial",
+          "xml": "<Field Type=\"Boolean\" DisplayName=\"Is Official\" StaticName=\"IsOfficial\" Name=\"IsOfficial\" Default=\"0\" Group=\"Adoption Arcade\" />"
+        },
+        {
           "name": "VotersUpn",
           "xml": "<Field Type=\"Note\" DisplayName=\"Voters UPN\" StaticName=\"VotersUpn\" Name=\"VotersUpn\" NumLines=\"4\" RichText=\"FALSE\" Group=\"Adoption Arcade\" />"
         },

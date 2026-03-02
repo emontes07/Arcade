@@ -331,6 +331,10 @@ type CreatePromptBody = {
   createdByName?: unknown;
 };
 
+type UpdateOfficialBody = {
+  isOfficial?: unknown;
+};
+
 function isValidationError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const maybe = error as { code?: string };
@@ -339,6 +343,25 @@ function isValidationError(error: unknown): boolean {
 
 function toNonEmptyString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+function parseAdminUpnAllowlist(): string[] {
+  return (process.env.ADMIN_UPNS || "")
+    .split(",")
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function isAdminRequest(req: express.Request): boolean {
+  const upn = toNonEmptyString(
+    req.header("x-user-upn")
+    || req.header("x-ms-upn")
+    || req.header("x-upn")
+    || req.header("x-user-principal-name")
+  ).toLowerCase();
+
+  if (!upn) return false;
+  return parseAdminUpnAllowlist().includes(upn);
 }
 
 function toTags(value: unknown): string[] {
@@ -398,6 +421,14 @@ export function registerPromptsRoutes(ex: any) {
     if (!error || typeof error !== "object") return false;
     const maybe = error as { code?: string; message?: string };
     return maybe.code === "NOT_FOUND" || (maybe.message || "").toLowerCase().includes("not found");
+  }
+
+  function isMissingIsOfficialFieldError(error: unknown): boolean {
+    if (!error || typeof error !== "object") return false;
+    const maybe = error as { code?: string; message?: string };
+    if (maybe.code === "MISSING_IS_OFFICIAL_FIELD") return true;
+    const message = (maybe.message || "").toLowerCase();
+    return message.includes("isofficial field missing");
   }
 
   function getGraphErrorDetails(error: unknown):
@@ -567,6 +598,7 @@ export function registerPromptsRoutes(ex: any) {
       votersUpn: [],
       votedByUpns: [],
       voteCount: 0,
+      isOfficial: false,
       tags: toTags(body.tags),
       attachments: [],
       createdAt: now,
@@ -653,6 +685,51 @@ export function registerPromptsRoutes(ex: any) {
       if (isValidationError(error)) {
         return res.status(400).json(details ? { error: message, details } : { error: message });
       }
+      return res.status(500).json(details ? { error: message, details } : { error: message });
+    }
+  });
+
+  router.patch("/:id/official", async (req, res) => {
+    const promptId = toNonEmptyString(req.params.id);
+    if (!promptId) {
+      return res.status(400).json({ error: "Missing prompt id" });
+    }
+
+    if (!isAdminRequest(req)) {
+      return res.status(403).json({ error: "Access denied" });
+    }
+
+    const body = (req.body ?? {}) as UpdateOfficialBody;
+    if (typeof body.isOfficial !== "boolean") {
+      return res.status(400).json({ error: "Validation failed", required: ["isOfficial"] });
+    }
+
+    const current = await provider.getPromptById(promptId);
+    if (!current) {
+      return res.status(404).json({ error: "Prompt not found" });
+    }
+
+    try {
+      await provider.updatePrompt(promptId, {
+        isOfficial: body.isOfficial,
+        updatedAt: new Date().toISOString(),
+      });
+
+      const updated = await provider.getPromptById(promptId);
+      if (!updated) {
+        return res.status(404).json({ error: "Prompt not found" });
+      }
+
+      return res.status(200).json(updated);
+    } catch (error) {
+      if (isNotFoundError(error)) {
+        return res.status(404).json({ error: "Prompt not found" });
+      }
+      if (isMissingIsOfficialFieldError(error)) {
+        return res.status(500).json({ error: "IsOfficial field missing on Prompts list; run provisioning." });
+      }
+      const message = error instanceof Error ? error.message : "Failed to update official status";
+      const details = getGraphErrorDetails(error);
       return res.status(500).json(details ? { error: message, details } : { error: message });
     }
   });

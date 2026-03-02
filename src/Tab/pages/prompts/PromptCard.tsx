@@ -179,6 +179,11 @@ export default function PromptCard(props: Props) {
                 {getAppIcon(prompt.app, props.appIcons)}
               </span>
               <h3 className={styles.title}>{prompt.title}</h3>
+              {prompt.isOfficial && (
+                <Badge appearance="filled" color="success">
+                  Official
+                </Badge>
+              )}
             </div>
             <Text size={200} className={styles.meta}>
               {appLabel} • {prompt.team} • by {authorLabel}

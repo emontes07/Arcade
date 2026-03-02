@@ -7,16 +7,20 @@ type AppOption = {
   label: string;
 };
 
+type OfficialFilter = "all" | "official";
+
 type Props = {
   query: string;
   appFilter: string;
   teamFilter: string;
+  officialFilter: OfficialFilter;
   sortBy: PromptSort;
   apps: AppOption[];
   teams: string[];
   onQueryChange: (value: string) => void;
   onAppChange: (value: string) => void;
   onTeamChange: (value: string) => void;
+  onOfficialFilterChange: (value: OfficialFilter) => void;
   onSortChange: (value: PromptSort) => void;
   onClear: () => void;
   onSubmitOpen: () => void;
@@ -27,6 +31,7 @@ export default function PromptToolbar(props: Props) {
     props.sortBy === "top" ? "Top" : props.sortBy === "recent" ? "Most recent" : "Most popular";
   const selectedAppLabel =
     props.apps.find((app) => app.value === props.appFilter)?.label ?? "All apps";
+  const officialFilterLabel = props.officialFilter === "official" ? "Official only" : "All prompts";
 
   return (
     <section className="prompt-toolbar" aria-label="Prompt filters">
@@ -61,6 +66,18 @@ export default function PromptToolbar(props: Props) {
             {team}
           </Option>
         ))}
+      </Dropdown>
+
+      <Dropdown
+        className="prompt-toolbar-select"
+        selectedOptions={[props.officialFilter]}
+        value={officialFilterLabel}
+        onOptionSelect={(_, data) =>
+          props.onOfficialFilterChange((data.optionValue as OfficialFilter) ?? "all")
+        }
+      >
+        <Option value="all">All prompts</Option>
+        <Option value="official">Official only</Option>
       </Dropdown>
 
       <Dropdown

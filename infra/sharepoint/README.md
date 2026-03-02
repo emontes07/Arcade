@@ -131,3 +131,4 @@ You should see:
 - This milestone provisions schema only. Runtime SharePoint API wiring is intentionally out of scope.
 - Ensure you are authenticated to the same tenant where the target site exists.
 - If you ran provisioning before v1.2, you may have duplicate columns (for example `Prompt text` vs `PromptText`). Prefer `PromptText`.
+- Milestone 3.1 requires `Prompts.IsOfficial` (Boolean). Re-run provisioning to add it if missing.

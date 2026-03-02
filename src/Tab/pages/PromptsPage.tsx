@@ -30,6 +30,9 @@ import { normalizeLabel, normalizeTag, normalizeTags } from "../../data/taxonomy
 
 const PREFERENCES_KEY = "adoptionArcade.prompts.filters.v1";
 const ALL_APP_FILTER = "all";
+const OFFICIAL_FILTER_ALL = "all";
+const OFFICIAL_FILTER_OFFICIAL = "official";
+type OfficialFilter = typeof OFFICIAL_FILTER_ALL | typeof OFFICIAL_FILTER_OFFICIAL;
 
 type SubmitForm = {
   app: string;
@@ -46,6 +49,7 @@ const DEFAULT_PREFS: PromptPreferences = {
   query: "",
   appFilter: ALL_APP_FILTER,
   teamFilter: "All",
+  officialFilter: OFFICIAL_FILTER_ALL,
   sortBy: "popular",
 };
 
@@ -116,11 +120,16 @@ function loadPreferences(): PromptPreferences {
       rawAppFilter === ALL_APP_FILTER || rawAppFilterKey === "all" || rawAppFilterKey.startsWith("all ")
         ? ALL_APP_FILTER
         : normalizeAppFilterValue(rawAppFilter);
+    const officialFilter: OfficialFilter =
+      parsed.officialFilter === OFFICIAL_FILTER_OFFICIAL
+        ? OFFICIAL_FILTER_OFFICIAL
+        : OFFICIAL_FILTER_ALL;
 
     return {
       query: typeof parsed.query === "string" ? parsed.query : "",
       appFilter,
       teamFilter: typeof parsed.teamFilter === "string" ? parsed.teamFilter : "All",
+      officialFilter,
       sortBy,
     };
   } catch {
@@ -179,6 +188,7 @@ export default function PromptsPage() {
   const [debouncedQuery, setDebouncedQuery] = React.useState(preferences.query);
   const [appFilter, setAppFilter] = React.useState(preferences.appFilter);
   const [teamFilter, setTeamFilter] = React.useState(preferences.teamFilter);
+  const [officialFilter, setOfficialFilter] = React.useState<OfficialFilter>(preferences.officialFilter);
   const [sortBy, setSortBy] = React.useState<PromptSort>(preferences.sortBy);
 
   const [prompts, setPrompts] = React.useState<PromptRecord[]>([]);
@@ -186,6 +196,7 @@ export default function PromptsPage() {
   const [statusMessage, setStatusMessage] = React.useState<string | null>(null);
   const [statusIntent, setStatusIntent] = React.useState<"success" | "error">("success");
   const [dataProviderMode, setDataProviderMode] = React.useState<ProviderMode>("unknown");
+  const [isAdmin, setIsAdmin] = React.useState(false);
   const [showSubmit, setShowSubmit] = React.useState(false);
   const [submitMode, setSubmitMode] = React.useState<"create" | "edit">("create");
   const [editingPromptId, setEditingPromptId] = React.useState<string | null>(null);
@@ -221,14 +232,43 @@ export default function PromptsPage() {
   }, []);
 
   React.useEffect(() => {
+    let isActive = true;
+
+    async function loadAdminStatus() {
+      try {
+        const response = await fetch("/api/me", {
+          headers: {
+            "x-user-upn": currentUser.upn,
+            "x-user-name": currentUser.name,
+          },
+        });
+        if (!response.ok || !isActive) return;
+        const payload = (await response.json().catch(() => null)) as { isAdmin?: unknown } | null;
+        if (isActive) {
+          setIsAdmin(payload?.isAdmin === true);
+        }
+      } catch {
+        if (isActive) {
+          setIsAdmin(false);
+        }
+      }
+    }
+
+    void loadAdminStatus();
+    return () => {
+      isActive = false;
+    };
+  }, [currentUser.name, currentUser.upn]);
+
+  React.useEffect(() => {
     const timeoutId = window.setTimeout(() => setDebouncedQuery(query), 200);
     return () => window.clearTimeout(timeoutId);
   }, [query]);
 
   React.useEffect(() => {
-    const next: PromptPreferences = { query, appFilter, teamFilter, sortBy };
+    const next: PromptPreferences = { query, appFilter, teamFilter, officialFilter, sortBy };
     localStorage.setItem(PREFERENCES_KEY, JSON.stringify(next));
-  }, [query, appFilter, teamFilter, sortBy]);
+  }, [query, appFilter, teamFilter, officialFilter, sortBy]);
 
   React.useEffect(() => {
     if (!statusMessage) return;
@@ -285,6 +325,10 @@ export default function PromptsPage() {
       items = items.filter((item) => item.team === teamFilter);
     }
 
+    if (officialFilter === OFFICIAL_FILTER_OFFICIAL) {
+      items = items.filter((item) => !!item.isOfficial);
+    }
+
     if (q) {
       items = items.filter((item) =>
         normalize([item.title, item.text, item.tags.join(" "), item.app, item.team, item.author].join(" ")).includes(q)
@@ -303,12 +347,13 @@ export default function PromptsPage() {
 
     items.sort((a, b) => b.usage - a.usage || b.updatedAt.localeCompare(a.updatedAt));
     return items;
-  }, [prompts, appFilter, teamFilter, debouncedQuery, sortBy]);
+  }, [prompts, appFilter, teamFilter, officialFilter, debouncedQuery, sortBy]);
 
   function clearFilters() {
     setQuery("");
     setAppFilter(ALL_APP_FILTER);
     setTeamFilter("All");
+    setOfficialFilter(OFFICIAL_FILTER_ALL);
     setSortBy("popular");
   }
 
@@ -550,6 +595,10 @@ export default function PromptsPage() {
           : existingPrompt?.votersUpn || [],
       votedByUpns: Array.isArray(apiPrompt.votedByUpns) ? apiPrompt.votedByUpns : [],
       savedByUpns: Array.isArray(apiPrompt.savedByUpns) ? apiPrompt.savedByUpns : existingPrompt?.savedByUpns || [],
+      isOfficial:
+        typeof apiPrompt.isOfficial === "boolean"
+          ? apiPrompt.isOfficial
+          : existingPrompt?.isOfficial ?? false,
       tags: Array.isArray(apiPrompt.tags)
         ? normalizePromptTagInputs(apiPrompt.tags)
         : normalizePromptTagInputs(form.tags || []),
@@ -557,6 +606,68 @@ export default function PromptsPage() {
       createdAt: apiPrompt.createdAt || new Date().toISOString(),
       updatedAt: apiPrompt.updatedAt || new Date().toISOString(),
     };
+  }
+
+  async function toggleOfficialStatus(prompt: PromptRecord, isOfficial: boolean) {
+    if (!isAdmin) {
+      setStatusMessage("Only admins can update official status.");
+      setStatusIntent("error");
+      return;
+    }
+
+    try {
+      const response = await fetch(`/api/prompts/${encodeURIComponent(prompt.id)}/official`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-user-upn": currentUser.upn,
+          "x-user-name": currentUser.name,
+        },
+        body: JSON.stringify({ isOfficial }),
+      });
+      const providerModeFromResponse = normalizeProviderMode(response.headers.get("x-data-provider"));
+      if (providerModeFromResponse !== "unknown") {
+        setDataProviderMode(providerModeFromResponse);
+      }
+
+      const payload = (await response.json().catch(() => null)) as PromptRecord | ApiErrorPayload | null;
+      if (!response.ok) {
+        const responseError =
+          payload && typeof payload === "object" && !Array.isArray(payload) && typeof payload.error === "string"
+            ? payload.error
+            : "";
+        setStatusMessage(responseError || "Could not update official status.");
+        setStatusIntent("error");
+        return;
+      }
+
+      if (!payload || typeof payload !== "object" || Array.isArray(payload) || !("id" in payload)) {
+        setStatusMessage("Could not update official status.");
+        setStatusIntent("error");
+        return;
+      }
+
+      const updatedPrompt = toLocalPromptRecord(
+        payload as PromptRecord,
+        {
+          app: prompt.app,
+          team: prompt.team,
+          title: prompt.title,
+          promptText: prompt.text,
+          tags: prompt.tags || [],
+          customTagText: "",
+          coverImageUrl: prompt.coverImageUrl || "",
+          attachments: [],
+        },
+        prompt
+      );
+      updatePromptInStore(updatedPrompt);
+      setStatusMessage(isOfficial ? "Prompt marked as Official." : "Official badge removed.");
+      setStatusIntent("success");
+    } catch {
+      setStatusMessage("Could not update official status.");
+      setStatusIntent("error");
+    }
   }
 
   function toggleSave(prompt: PromptRecord) {
@@ -921,12 +1032,14 @@ export default function PromptsPage() {
         query={query}
         appFilter={appFilter}
         teamFilter={teamFilter}
+        officialFilter={officialFilter}
         sortBy={sortBy}
         apps={apps}
         teams={teams}
         onQueryChange={setQuery}
         onAppChange={setAppFilter}
         onTeamChange={setTeamFilter}
+        onOfficialFilterChange={setOfficialFilter}
         onSortChange={setSortBy}
         onClear={clearFilters}
         onSubmitOpen={openCreatePromptDialog}
@@ -967,6 +1080,8 @@ export default function PromptsPage() {
         onCopy={copyPrompt}
         onShare={sharePrompt}
         onToggleSave={toggleSave}
+        isAdmin={isAdmin}
+        onToggleOfficial={toggleOfficialStatus}
         onEdit={openEditPromptDialog}
         onDelete={onDeletePrompt}
       />

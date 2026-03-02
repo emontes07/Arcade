@@ -1,5 +1,6 @@
 import * as React from "react";
 import {
+  Badge,
   Button,
   Dialog,
   DialogActions,
@@ -25,6 +26,8 @@ type Props = {
   onCopy: (prompt: PromptRecord) => void | Promise<void>;
   onShare: (prompt: PromptRecord) => void | Promise<void>;
   onToggleSave: (prompt: PromptRecord) => void | Promise<void>;
+  isAdmin: boolean;
+  onToggleOfficial: (prompt: PromptRecord, isOfficial: boolean) => void | Promise<void>;
   onEdit: (prompt: PromptRecord) => void;
   onDelete: (prompt: PromptRecord) => void | Promise<void>;
 };
@@ -355,6 +358,11 @@ export default function PromptDetailsDialog(props: Props) {
                 {getAppIcon(prompt.app, props.appIcons)}
               </span>
               <span className="prompt-details-title-text">{prompt.title}</span>
+              {prompt.isOfficial && (
+                <Badge appearance="filled" color="success">
+                  Official
+                </Badge>
+              )}
             </span>
           </DialogTitle>
           <DialogContent className="prompt-details-content">
@@ -439,6 +447,14 @@ export default function PromptDetailsDialog(props: Props) {
                     <Button appearance="secondary" onClick={() => props.onToggleSave(prompt)}>
                       {isBookmarked ? "Bookmarked" : "Bookmark"}
                     </Button>
+                    {props.isAdmin && (
+                      <Button
+                        appearance="secondary"
+                        onClick={() => props.onToggleOfficial(prompt, !prompt.isOfficial)}
+                      >
+                        {prompt.isOfficial ? "Remove Official" : "Mark Official"}
+                      </Button>
+                    )}
                     {canManage && (
                       <Button appearance="secondary" onClick={() => props.onEdit(prompt)}>
                         Edit

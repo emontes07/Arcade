@@ -47,6 +47,18 @@ function toInt(value: unknown, fallback = 0): number {
   return fallback;
 }
 
+function toBoolean(value: unknown, fallback = false): boolean {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value !== 0;
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    if (!normalized) return fallback;
+    if (normalized === "true" || normalized === "1" || normalized === "yes") return true;
+    if (normalized === "false" || normalized === "0" || normalized === "no") return false;
+  }
+  return fallback;
+}
+
 function splitDelimited(input: string): string[] {
   const trimmed = input.trim();
   if (!trimmed) return [];
@@ -176,6 +188,28 @@ function hasProviderCode(error: unknown): error is Error & { code: string } {
   return !!error && typeof error === "object" && typeof (error as { code?: unknown }).code === "string";
 }
 
+function isMissingIsOfficialFieldError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const graphError = error as GraphError;
+  const message = [
+    typeof graphError.graphMessage === "string" ? graphError.graphMessage : "",
+    typeof graphError.message === "string" ? graphError.message : "",
+    typeof graphError.responseBody === "string" ? graphError.responseBody : "",
+  ]
+    .join(" ")
+    .toLowerCase();
+
+  if (!message.includes("isofficial")) return false;
+
+  return (
+    message.includes("field") ||
+    message.includes("column") ||
+    message.includes("not recognized") ||
+    message.includes("invalid request") ||
+    message.includes("property")
+  );
+}
+
 function sanitizeFileName(originalName: string): string {
   const baseName = path.basename(originalName || "").trim();
   const cleaned = baseName.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
@@ -286,6 +320,7 @@ function toPrompt(item: SharePointItem): PromptRecord {
   const votes = toInt(fields.UpvoteCount, 0);
   const usage = toInt(fields.UsageCount, 0);
   const votersUpn = parseVoters(fields.VotersUpn);
+  const isOfficial = toBoolean(fields.IsOfficial, false);
   const coverImageUrl = toText(fields.HeroImageUrl) || undefined;
   const attachmentUrls = parseAttachmentUrls(fields[ATTACHMENT_URLS_FIELD]);
   const attachments = attachmentUrls.map((url) =>
@@ -309,6 +344,7 @@ function toPrompt(item: SharePointItem): PromptRecord {
     votersUpn,
     votedByUpns: votersUpn,
     tags,
+    isOfficial,
     coverImageUrl,
     coverImageSelected: !!coverImageUrl,
     attachments,
@@ -376,6 +412,7 @@ export class SharePointDataProvider implements IDataProvider {
       UpvoteCount: 0,
       UsageCount: 0,
       VotersUpn: "",
+      IsOfficial: false,
       ArcadeId: sanitizeFieldValue(prompt.id || ""),
       HeroImageUrl: safeCoverImageUrl,
       AttachmentUrls: "[]",
@@ -540,6 +577,9 @@ export class SharePointDataProvider implements IDataProvider {
       }
       return toPrompt(reloaded);
     } catch (error) {
+      if (isMissingIsOfficialFieldError(error)) {
+        throw makeProviderError("IsOfficial field missing on Prompts list; run provisioning.", "MISSING_IS_OFFICIAL_FIELD");
+      }
       throw makeProviderError(asGraphMessage(error));
     }
   }
@@ -568,6 +608,9 @@ export class SharePointDataProvider implements IDataProvider {
     }
     if (typeof patch.app === "string") fieldsPatch.App = sanitizeFieldValue(merged.app);
     if (typeof patch.team === "string") fieldsPatch.Department = sanitizeFieldValue(merged.team);
+    if (typeof patch.isOfficial === "boolean") {
+      fieldsPatch.IsOfficial = patch.isOfficial;
+    }
     if (Array.isArray(patch.tags) || typeof patch.tags === "string") {
       fieldsPatch.Tags = sanitizeFieldValue(joinTags(merged.tags || []));
     }
@@ -598,6 +641,9 @@ export class SharePointDataProvider implements IDataProvider {
       });
     } catch (error) {
       if (isNotFoundGraphError(error)) throw makeNotFoundError();
+      if (typeof patch.isOfficial === "boolean" && isMissingIsOfficialFieldError(error)) {
+        throw makeProviderError("IsOfficial field missing on Prompts list; run provisioning.", "MISSING_IS_OFFICIAL_FIELD");
+      }
       if (hasProviderCode(error)) throw error;
       throw makeProviderError(asGraphMessage(error));
     }

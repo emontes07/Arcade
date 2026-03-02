@@ -82,12 +82,16 @@ function withDefaults(prompt: PromptRecord): PromptRecord {
       ? Math.max(0, prompt.votes)
       : typeof prompt.voteCount === "number"
         ? Math.max(0, prompt.voteCount)
-        : Math.max(0, prompt.usage ?? 0);
+      : Math.max(0, prompt.usage ?? 0);
 
   const votes =
     votersUpn.length > 0
       ? Math.max(votersUpn.length, computedVotes)
       : computedVotes;
+  const isOfficial =
+    typeof (prompt as Partial<PromptRecord>).isOfficial === "boolean"
+      ? !!(prompt as Partial<PromptRecord>).isOfficial
+      : false;
 
   return {
     ...prompt,
@@ -106,6 +110,7 @@ function withDefaults(prompt: PromptRecord): PromptRecord {
     attachments: Array.isArray(prompt.attachments)
       ? prompt.attachments.filter(isAttachmentRecord).map(normalizeAttachmentRecord)
       : [],
+    isOfficial,
     votes,
     votersUpn,
     votedByUpns: votersUpn,

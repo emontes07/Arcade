@@ -318,7 +318,7 @@ body[data-app-theme="dark"] .usecase-desc {
 
 .prompt-toolbar {
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) repeat(3, minmax(120px, 170px)) auto;
+  grid-template-columns: minmax(220px, 1fr) repeat(4, minmax(120px, 170px)) auto;
   gap: 10px;
   align-items: end;
 }
