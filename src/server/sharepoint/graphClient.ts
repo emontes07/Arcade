@@ -1,4 +1,4 @@
-import { getGraphAccessToken } from "./graphAuth";
+import { getAccessToken } from "./graphAuth";
 
 const GRAPH_BASE_URL = "https://graph.microsoft.com/v1.0";
 
@@ -26,7 +26,7 @@ export async function graphFetch(
     body?: string;
   }
 ): Promise<unknown> {
-  const token = await getGraphAccessToken();
+  const token = await getAccessToken();
   const requestUrl = `${GRAPH_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
 
   const response = await fetch(requestUrl, {
@@ -38,6 +38,10 @@ export async function graphFetch(
     },
     body: options?.body,
   });
+
+  if (response.status === 204) {
+    return null;
+  }
 
   const raw = await response.text();
   let parsed: unknown = null;
@@ -65,4 +69,3 @@ export async function graphFetch(
 
   return parsed;
 }
-

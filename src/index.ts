@@ -60,8 +60,10 @@ ex.get("/health", (_req: any, res: any) => {
 });
 
 ex.get("/api/config", (_req: any, res: any) => {
+  const mode = getDataProviderMode();
   res.json({
-    dataProvider: getDataProviderMode(),
+    providerMode: mode,
+    dataProvider: mode,
   });
 });
 

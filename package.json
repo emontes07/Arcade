@@ -9,6 +9,7 @@
         "README.md"
     ],
     "dependencies": {
+        "@azure/identity": "^4.13.0",
         "@fluentui/react-components": "^9.73.0",
         "@fluentui/react-icons": "^2.0.319",
         "@microsoft/teams-js": "^2.0.0",
@@ -42,7 +43,7 @@
     },
     "scripts": {
         "dev:teamsfx": "env-cmd --silent -f .localConfigs npm run dev",
-        "dev:local": "env-cmd --silent -f .localConfigs node scripts/devLocal.js",
+        "dev:local": "bash -lc 'set -a; source ./.localConfigs; set +a; npm run dev'",
         "clean": "rimraf ./dist",
         "dev": "npm run build:frontend && nodemon",
         "prebuild": "node scripts/checkHooksUsage.js",

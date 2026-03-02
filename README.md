@@ -42,7 +42,7 @@ Prompts API supports provider selection through environment variables:
 - `DATA_PROVIDER=local` (default)
   - Uses local in-memory/localStorage-backed prompt behavior.
 - `DATA_PROVIDER=sharepoint`
-  - Uses SharePoint list-backed prompt persistence through Microsoft Graph (app-only client credentials).
+  - Uses SharePoint list-backed prompt persistence through Microsoft Graph (app-only client credentials, `@azure/identity`).
 - `SITE_URL=https://tenant.sharepoint.com/sites/AdoptionArcade`
   - Required when `DATA_PROVIDER=sharepoint`.
 - `TENANT_ID=<your-entra-tenant-id>`

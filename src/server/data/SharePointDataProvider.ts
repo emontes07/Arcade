@@ -32,24 +32,42 @@ function toInt(value: unknown, fallback = 0): number {
   return fallback;
 }
 
-function splitCsv(input: string): string[] {
-  if (!input) return [];
-  return dedupeTags(
-    input
-      .split(",")
-      .map((item) => item.trim())
-      .filter(Boolean)
-  );
+function splitDelimited(input: string): string[] {
+  const trimmed = input.trim();
+  if (!trimmed) return [];
+
+  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (Array.isArray(parsed)) {
+        return parsed
+          .map((item) => String(item ?? "").trim())
+          .filter(Boolean);
+      }
+    } catch {
+      // fall through to delimiter split
+    }
+  }
+
+  return trimmed
+    .split(/[,\n]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
 }
 
-function joinCsv(values: string[]): string {
-  return dedupeTags(values).join(",");
+function parseTags(value: unknown): string[] {
+  const text = toText(value);
+  if (!text) return [];
+  return dedupeTags(splitDelimited(text));
+}
+
+function joinTags(values: string[]): string {
+  return dedupeTags(values || []).join(",");
 }
 
 function normalizeUpnList(values: string[]): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
-
   for (const value of values) {
     const upn = toText(value);
     const key = upn.toLowerCase();
@@ -57,18 +75,20 @@ function normalizeUpnList(values: string[]): string[] {
     seen.add(key);
     result.push(upn);
   }
-
   return result;
 }
 
 function parseVoters(value: unknown): string[] {
-  return normalizeUpnList(splitCsv(toText(value)));
+  return normalizeUpnList(splitDelimited(toText(value)));
+}
+
+function joinVoters(values: string[]): string {
+  return normalizeUpnList(values || []).join(",");
 }
 
 function isLikelyInlineBase64(value: string): boolean {
   const trimmed = value.trim();
   if (!trimmed) return false;
-
   if (trimmed.toLowerCase().startsWith("data:image/")) return true;
   if (trimmed.toLowerCase().includes("base64,")) return true;
   if (
@@ -78,7 +98,6 @@ function isLikelyInlineBase64(value: string): boolean {
   ) {
     return /^[A-Za-z0-9+/=\r\n]+$/.test(trimmed);
   }
-
   return false;
 }
 
@@ -92,6 +111,17 @@ function itemIdValue(item: SharePointItem): string {
   return toText(item.id);
 }
 
+function isNotFoundGraphError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const graphError = error as GraphError;
+  return graphError.status === 404;
+}
+
+function asGraphMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return "SharePoint Graph operation failed";
+}
+
 function toPrompt(item: SharePointItem): PromptRecord {
   const fields = (item.fields || {}) as Record<string, unknown>;
   const id = itemIdValue(item);
@@ -99,14 +129,15 @@ function toPrompt(item: SharePointItem): PromptRecord {
   const promptText = toText(fields.PromptText);
   const app = toText(fields.App) || "General";
   const team = toText(fields.Department) || "General";
-  const tags = dedupeTags(splitCsv(toText(fields.Tags)));
+  const tags = parseTags(fields.Tags);
   const createdByUpn = toText(fields.CreatedByUpn) || "unknown@unknown";
   const createdByName = toText(fields.CreatedByName) || "Unknown";
   const createdAt = toText(fields.CreatedAt) || new Date().toISOString();
   const updatedAt = toText(fields.UpdatedAt) || createdAt;
   const votes = toInt(fields.UpvoteCount, 0);
-  const votersUpn = parseVoters(fields.VotersUpn);
   const usage = toInt(fields.UsageCount, 0);
+  const votersUpn = parseVoters(fields.VotersUpn);
+  const coverImageUrl = toText(fields.HeroImageUrl) || undefined;
   const author = createdByName || createdByUpn || "Unknown";
 
   return {
@@ -125,22 +156,11 @@ function toPrompt(item: SharePointItem): PromptRecord {
     votersUpn,
     votedByUpns: votersUpn,
     tags,
-    coverImageUrl: undefined,
+    coverImageUrl,
     attachments: [],
     createdAt,
     updatedAt,
   };
-}
-
-function isNotFoundGraphError(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const graphError = error as GraphError;
-  return graphError.status === 404;
-}
-
-function asGraphMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  return "SharePoint Graph operation failed";
 }
 
 export class SharePointDataProvider implements IDataProvider {
@@ -148,7 +168,6 @@ export class SharePointDataProvider implements IDataProvider {
 
   constructor() {
     this.listTitle = toText(process.env.SHAREPOINT_PROMPTS_LIST) || "Prompts";
-    // Validate base config early.
     if (!toText(process.env.SITE_URL)) {
       throw makeProviderError("SITE_URL is required when DATA_PROVIDER=sharepoint", "CONFIG_ERROR");
     }
@@ -177,39 +196,36 @@ export class SharePointDataProvider implements IDataProvider {
       )) as SharePointItem | null;
       return payload && typeof payload === "object" ? payload : null;
     } catch (error) {
-      if (isNotFoundGraphError(error)) {
-        return null;
-      }
+      if (isNotFoundGraphError(error)) return null;
       throw makeProviderError(asGraphMessage(error));
     }
   }
 
-  private toSharePointFields(prompt: Prompt): Record<string, unknown> {
+  private toCreateFields(prompt: Prompt): Record<string, unknown> {
     return {
       Title: sanitizeFieldValue(prompt.title),
       PromptText: sanitizeFieldValue(prompt.promptText || prompt.text || ""),
       App: sanitizeFieldValue(prompt.app),
       Department: sanitizeFieldValue(prompt.team),
-      Tags: sanitizeFieldValue(joinCsv(prompt.tags || [])),
+      Tags: sanitizeFieldValue(joinTags(prompt.tags || [])),
       CreatedByUpn: sanitizeFieldValue(prompt.createdByUpn),
       CreatedByName: sanitizeFieldValue(prompt.createdByName),
       CreatedAt: sanitizeFieldValue(prompt.createdAt || new Date().toISOString()),
       UpdatedAt: sanitizeFieldValue(prompt.updatedAt || new Date().toISOString()),
-      UpvoteCount: toInt(prompt.votes, 0),
-      UsageCount: toInt(prompt.usage, 0),
-      VotersUpn: sanitizeFieldValue(joinCsv(prompt.votersUpn || prompt.votedByUpns || [])),
+      UpvoteCount: 0,
+      UsageCount: 0,
+      VotersUpn: "",
+      ArcadeId: sanitizeFieldValue(prompt.id || ""),
       HeroImageUrl: "",
     };
   }
 
   async getPrompts(): Promise<Prompt[]> {
     const { siteId, listId } = await this.getGraphContext();
-
     try {
       const payload = (await graphFetch(
-        `/sites/${siteId}/lists/${listId}/items?$expand=fields&$top=5000`
+        `/sites/${siteId}/lists/${listId}/items?$expand=fields&$top=200`
       )) as { value?: SharePointItem[] } | null;
-
       const items = Array.isArray(payload?.value) ? payload!.value : [];
       return items
         .map((item) => toPrompt(item))
@@ -221,27 +237,16 @@ export class SharePointDataProvider implements IDataProvider {
 
   async getPromptById(id: string): Promise<Prompt | null> {
     const item = await this.getItemByIdOrNull(id);
-    if (!item) return null;
-    return toPrompt(item);
+    return item ? toPrompt(item) : null;
   }
 
   async createPrompt(prompt: Prompt): Promise<Prompt> {
     const { siteId, listId } = await this.getGraphContext();
-    const normalizedPrompt: Prompt = {
+    const normalized: Prompt = {
       ...prompt,
       createdAt: prompt.createdAt || new Date().toISOString(),
       updatedAt: prompt.updatedAt || prompt.createdAt || new Date().toISOString(),
       tags: Array.isArray(prompt.tags) ? prompt.tags : [],
-      votersUpn: Array.isArray(prompt.votersUpn)
-        ? prompt.votersUpn
-        : Array.isArray(prompt.votedByUpns)
-          ? prompt.votedByUpns
-          : [],
-      votedByUpns: Array.isArray(prompt.votedByUpns)
-        ? prompt.votedByUpns
-        : Array.isArray(prompt.votersUpn)
-          ? prompt.votersUpn
-          : [],
       coverImageUrl: undefined,
       attachments: [],
     };
@@ -249,9 +254,7 @@ export class SharePointDataProvider implements IDataProvider {
     try {
       const payload = (await graphFetch(`/sites/${siteId}/lists/${listId}/items`, {
         method: "POST",
-        body: JSON.stringify({
-          fields: this.toSharePointFields(normalizedPrompt),
-        }),
+        body: JSON.stringify({ fields: this.toCreateFields(normalized) }),
       })) as SharePointItem | null;
 
       const createdId = payload ? itemIdValue(payload) : "";
@@ -263,7 +266,6 @@ export class SharePointDataProvider implements IDataProvider {
       if (!reloaded) {
         throw makeProviderError("Created prompt could not be reloaded from SharePoint");
       }
-
       return toPrompt(reloaded);
     } catch (error) {
       throw makeProviderError(asGraphMessage(error));
@@ -272,9 +274,7 @@ export class SharePointDataProvider implements IDataProvider {
 
   async updatePrompt(id: string, patch: Partial<Prompt>): Promise<void> {
     const current = await this.getPromptById(id);
-    if (!current) {
-      throw makeNotFoundError();
-    }
+    if (!current) throw makeNotFoundError();
 
     const merged: Prompt = {
       ...current,
@@ -283,40 +283,39 @@ export class SharePointDataProvider implements IDataProvider {
       text: patch.text ?? patch.promptText ?? current.text,
       promptText: patch.promptText ?? patch.text ?? current.promptText ?? current.text,
       tags: Array.isArray(patch.tags) ? patch.tags : current.tags,
-      votersUpn: Array.isArray(patch.votersUpn)
-        ? patch.votersUpn
-        : Array.isArray(patch.votedByUpns)
-          ? patch.votedByUpns
-          : current.votersUpn,
-      votedByUpns: Array.isArray(patch.votedByUpns)
-        ? patch.votedByUpns
-        : Array.isArray(patch.votersUpn)
-          ? patch.votersUpn
-          : current.votedByUpns,
       updatedAt: patch.updatedAt || new Date().toISOString(),
       coverImageUrl: undefined,
       attachments: [],
     };
 
+    const fieldsPatch: Record<string, unknown> = {
+      UpdatedAt: sanitizeFieldValue(merged.updatedAt || new Date().toISOString()),
+    };
+    if (typeof patch.title === "string") fieldsPatch.Title = sanitizeFieldValue(merged.title);
+    if (typeof patch.promptText === "string" || typeof patch.text === "string") {
+      fieldsPatch.PromptText = sanitizeFieldValue(merged.promptText || merged.text || "");
+    }
+    if (typeof patch.app === "string") fieldsPatch.App = sanitizeFieldValue(merged.app);
+    if (typeof patch.team === "string") fieldsPatch.Department = sanitizeFieldValue(merged.team);
+    if (Array.isArray(patch.tags) || typeof patch.tags === "string") {
+      fieldsPatch.Tags = sanitizeFieldValue(joinTags(merged.tags || []));
+    }
+
     const { siteId, listId } = await this.getGraphContext();
     try {
       await graphFetch(`/sites/${siteId}/lists/${listId}/items/${encodeURIComponent(id)}/fields`, {
         method: "PATCH",
-        body: JSON.stringify(this.toSharePointFields(merged)),
+        body: JSON.stringify(fieldsPatch),
       });
     } catch (error) {
-      if (isNotFoundGraphError(error)) {
-        throw makeNotFoundError();
-      }
+      if (isNotFoundGraphError(error)) throw makeNotFoundError();
       throw makeProviderError(asGraphMessage(error));
     }
   }
 
   async deletePrompt(id: string): Promise<void> {
     const itemId = toText(id);
-    if (!itemId) {
-      throw makeNotFoundError();
-    }
+    if (!itemId) throw makeNotFoundError();
 
     const { siteId, listId } = await this.getGraphContext();
     try {
@@ -324,33 +323,26 @@ export class SharePointDataProvider implements IDataProvider {
         method: "DELETE",
       });
     } catch (error) {
-      if (isNotFoundGraphError(error)) {
-        throw makeNotFoundError();
-      }
+      if (isNotFoundGraphError(error)) throw makeNotFoundError();
       throw makeProviderError(asGraphMessage(error));
     }
   }
 
   async upvotePrompt(id: string, userUpn: string): Promise<void> {
     const prompt = await this.getPromptById(id);
-    if (!prompt) {
-      throw makeNotFoundError();
-    }
+    if (!prompt) throw makeNotFoundError();
 
     const voter = toText(userUpn);
     const voterKey = voter.toLowerCase();
-    if (!voterKey) {
-      throw makeProviderError("Missing voter UPN", "VALIDATION_ERROR");
-    }
+    if (!voterKey) throw makeProviderError("Missing voter UPN", "VALIDATION_ERROR");
 
     const currentVoters = normalizeUpnList(prompt.votersUpn || prompt.votedByUpns || []);
     const alreadyVoted = currentVoters.some((item) => item.toLowerCase() === voterKey);
-    if (alreadyVoted) {
-      return;
-    }
-
-    const nextVoters = [...currentVoters, voter];
-    const nextVotes = Math.max(0, toInt(prompt.votes, currentVoters.length) + 1);
+    const nextVoters = alreadyVoted
+      ? currentVoters.filter((item) => item.toLowerCase() !== voterKey)
+      : [...currentVoters, voter];
+    const currentVotes = Math.max(0, toInt(prompt.votes, currentVoters.length));
+    const nextVotes = Math.max(0, currentVotes + (alreadyVoted ? -1 : 1));
 
     const { siteId, listId } = await this.getGraphContext();
     try {
@@ -358,27 +350,22 @@ export class SharePointDataProvider implements IDataProvider {
         method: "PATCH",
         body: JSON.stringify({
           UpvoteCount: nextVotes,
-          VotersUpn: joinCsv(nextVoters),
+          VotersUpn: joinVoters(nextVoters),
           UpdatedAt: new Date().toISOString(),
         }),
       });
     } catch (error) {
-      if (isNotFoundGraphError(error)) {
-        throw makeNotFoundError();
-      }
+      if (isNotFoundGraphError(error)) throw makeNotFoundError();
       throw makeProviderError(asGraphMessage(error));
     }
   }
 
   async incrementUsage(id: string): Promise<void> {
     const prompt = await this.getPromptById(id);
-    if (!prompt) {
-      throw makeNotFoundError();
-    }
+    if (!prompt) throw makeNotFoundError();
 
     const nextUsage = Math.max(0, toInt(prompt.usage, 0) + 1);
     const { siteId, listId } = await this.getGraphContext();
-
     try {
       await graphFetch(`/sites/${siteId}/lists/${listId}/items/${encodeURIComponent(id)}/fields`, {
         method: "PATCH",
@@ -388,9 +375,7 @@ export class SharePointDataProvider implements IDataProvider {
         }),
       });
     } catch (error) {
-      if (isNotFoundGraphError(error)) {
-        throw makeNotFoundError();
-      }
+      if (isNotFoundGraphError(error)) throw makeNotFoundError();
       throw makeProviderError(asGraphMessage(error));
     }
   }
