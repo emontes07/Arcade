@@ -22,10 +22,9 @@ const COVER_IMAGE_TYPES = new Set([
   "image/png",
   "image/jpeg",
   "image/webp",
-  "image/gif",
 ]);
-// Keep cover images reasonably small for local storage while allowing practical uploads.
-const MAX_COVER_DATA_URL_BYTES = 8 * 1024 * 1024;
+const MAX_HERO_IMAGE_BYTES = 2_000_000;
+const HERO_IMAGE_TOO_LARGE_MESSAGE = "Cover image is too large (max 2MB). Choose a smaller image.";
 const MAX_COVER_DIMENSION_PX = 1280;
 
 type SubmitValues = {
@@ -50,6 +49,7 @@ type Props = {
   mediaUploadEnabled?: boolean;
   appOptions?: string[];
   departmentOptions?: string[];
+  onValidationMessage?: (message: string) => void;
 };
 
 const useStyles = makeStyles({
@@ -179,7 +179,7 @@ export default function PromptSubmitDialog(props: Props) {
 
       for (const quality of qualities) {
         const candidate = canvas.toDataURL("image/webp", quality);
-        if (estimateDataUrlBytes(candidate) <= MAX_COVER_DATA_URL_BYTES) {
+        if (estimateDataUrlBytes(candidate) <= MAX_HERO_IMAGE_BYTES) {
           return candidate;
         }
       }
@@ -210,14 +210,22 @@ export default function PromptSubmitDialog(props: Props) {
     if (!file) return;
 
     if (!COVER_IMAGE_TYPES.has((file.type || "").toLowerCase())) {
-      setCoverImageError("Please choose a PNG, JPG, WEBP, or GIF image.");
+      const message = "Please choose a PNG, JPG, or WEBP image.";
+      setCoverImageError(message);
+      props.onValidationMessage?.(message);
+      return;
+    }
+
+    if (file.size > MAX_HERO_IMAGE_BYTES) {
+      setCoverImageError(HERO_IMAGE_TOO_LARGE_MESSAGE);
+      props.onValidationMessage?.(HERO_IMAGE_TOO_LARGE_MESSAGE);
       return;
     }
 
     try {
       const originalDataUrl = await readFileAsDataUrl(file);
       const dataUrl =
-        estimateDataUrlBytes(originalDataUrl) > MAX_COVER_DATA_URL_BYTES
+        estimateDataUrlBytes(originalDataUrl) > MAX_HERO_IMAGE_BYTES
           ? await compressCoverImageToDataUrl(file)
           : originalDataUrl;
 
@@ -225,14 +233,17 @@ export default function PromptSubmitDialog(props: Props) {
         setCoverImageError("Could not load image preview.");
         return;
       }
-      if (estimateDataUrlBytes(dataUrl) > MAX_COVER_DATA_URL_BYTES) {
-        setCoverImageError("Image is too large. Please choose a smaller image.");
+      if (estimateDataUrlBytes(dataUrl) > MAX_HERO_IMAGE_BYTES) {
+        setCoverImageError(HERO_IMAGE_TOO_LARGE_MESSAGE);
+        props.onValidationMessage?.(HERO_IMAGE_TOO_LARGE_MESSAGE);
         return;
       }
       setCoverImageError(null);
       setField("coverImageUrl", dataUrl);
     } catch {
-      setCoverImageError("Could not load image preview.");
+      const message = "Could not load image preview.";
+      setCoverImageError(message);
+      props.onValidationMessage?.(message);
     }
   }
 
@@ -318,7 +329,7 @@ export default function PromptSubmitDialog(props: Props) {
                   <input
                     ref={coverInputRef}
                     type="file"
-                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    accept="image/png,image/jpeg,image/webp"
                     className="prompt-submit-cover-input"
                     onChange={onSelectCoverImage}
                     disabled={!mediaUploadEnabled}

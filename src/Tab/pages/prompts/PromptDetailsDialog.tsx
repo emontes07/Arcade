@@ -86,27 +86,12 @@ function isImageAttachment(attachment: AttachmentRecord): boolean {
   return (attachment.contentType || "").toLowerCase().startsWith("image/");
 }
 
-function getAttachmentImageUrl(attachments: AttachmentRecord[] | undefined): string {
-  const imageAttachment = (attachments || []).find(
-    (attachment) => isImageAttachment(attachment) && !!attachment.url?.trim()
-  );
-
-  return imageAttachment?.url?.trim() || "";
-}
-
 function getPromptImageSrc(
   prompt: PromptRecord,
-  attachments: AttachmentRecord[] | undefined,
   defaultPromptImageUrl?: string
 ): string {
   const coverImageUrl = (prompt.coverImageUrl || "").trim();
   if (coverImageUrl) return coverImageUrl;
-
-  const loadedAttachmentImage = getAttachmentImageUrl(attachments);
-  if (loadedAttachmentImage) return loadedAttachmentImage;
-
-  const promptAttachmentImage = getAttachmentImageUrl(prompt.attachments);
-  if (promptAttachmentImage) return promptAttachmentImage;
 
   return (defaultPromptImageUrl || "").trim() || defaultPromptImage;
 }
@@ -348,7 +333,7 @@ export default function PromptDetailsDialog(props: Props) {
 
   const updatedLabel = formatDate(prompt.updatedAt || prompt.createdAt);
   const authorLabel = getPromptAuthorLabel(prompt);
-  const previewImageSrc = getPromptImageSrc(prompt, attachments, props.defaultPromptImageUrl);
+  const previewImageSrc = getPromptImageSrc(prompt, props.defaultPromptImageUrl);
   const ownerUpn = (prompt.createdByUpn || "").trim().toLowerCase();
   const currentUpn = (currentUser.upn || "").trim().toLowerCase();
   const canManage = !!ownerUpn && !!currentUpn && ownerUpn === currentUpn;

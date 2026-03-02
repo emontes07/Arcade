@@ -331,6 +331,12 @@ type CreatePromptBody = {
   createdByName?: unknown;
 };
 
+function isValidationError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const maybe = error as { code?: string };
+  return maybe.code === "VALIDATION_ERROR";
+}
+
 function toNonEmptyString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
@@ -551,6 +557,7 @@ export function registerPromptsRoutes(ex: any) {
       text: promptText,
       promptText,
       coverImageUrl: coverImageIncluded ? coverImageUrl : undefined,
+      coverImageSelected: coverImageIncluded && !!coverImageUrl,
       description: toNonEmptyString(body.description) || undefined,
       author,
       createdByUpn,
@@ -572,6 +579,9 @@ export function registerPromptsRoutes(ex: any) {
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to create prompt";
       const details = getGraphErrorDetails(error);
+      if (isValidationError(error)) {
+        return res.status(400).json(details ? { error: message, details } : { error: message });
+      }
       return res.status(500).json(details ? { error: message, details } : { error: message });
     }
   });
@@ -600,10 +610,20 @@ export function registerPromptsRoutes(ex: any) {
       });
     }
 
-    const coverImageUrl =
-      typeof body.coverImageUrl === "string"
-        ? toNonEmptyString(body.coverImageUrl) || undefined
-        : current.coverImageUrl;
+    const explicitCoverFlag =
+      typeof body.coverImageIncluded === "boolean" ? body.coverImageIncluded : null;
+    const hasCoverField = typeof body.coverImageUrl === "string";
+    const nextCoverImageUrl = (() => {
+      if (explicitCoverFlag === false) return undefined;
+      if (hasCoverField) return toNonEmptyString(body.coverImageUrl) || undefined;
+      return current.coverImageUrl;
+    })();
+    const nextCoverImageSelected = (() => {
+      if (explicitCoverFlag === false) return false;
+      if (explicitCoverFlag === true && hasCoverField) return !!nextCoverImageUrl;
+      if (typeof current.coverImageSelected === "boolean" && !hasCoverField) return current.coverImageSelected;
+      return !!nextCoverImageUrl;
+    })();
 
     try {
       await provider.updatePrompt(promptId, {
@@ -612,7 +632,8 @@ export function registerPromptsRoutes(ex: any) {
         team,
         text: promptText,
         promptText,
-        coverImageUrl,
+        coverImageUrl: nextCoverImageUrl,
+        coverImageSelected: nextCoverImageSelected,
         tags: Array.isArray(body.tags) || typeof body.tags === "string" ? toTags(body.tags) : current.tags,
         updatedAt: new Date().toISOString(),
       });
@@ -629,6 +650,9 @@ export function registerPromptsRoutes(ex: any) {
       }
       const message = error instanceof Error ? error.message : "Failed to update prompt";
       const details = getGraphErrorDetails(error);
+      if (isValidationError(error)) {
+        return res.status(400).json(details ? { error: message, details } : { error: message });
+      }
       return res.status(500).json(details ? { error: message, details } : { error: message });
     }
   });

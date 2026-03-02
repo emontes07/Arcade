@@ -75,6 +75,13 @@ function isPromptOwner(prompt: PromptRecord, currentUserUpn: string): boolean {
   return !!ownerUpn && !!viewerUpn && ownerUpn === viewerUpn;
 }
 
+function hasSelectedCoverImage(prompt: Pick<PromptRecord, "coverImageUrl" | "coverImageSelected">): boolean {
+  if (typeof prompt.coverImageSelected === "boolean") {
+    return prompt.coverImageSelected;
+  }
+  return !!(prompt.coverImageUrl || "").trim();
+}
+
 function resolvePromptAuthor(author?: string, createdByName?: string, createdByUpn?: string): string {
   const candidates = [author, createdByName, createdByUpn]
     .map((value) => (typeof value === "string" ? value.trim() : ""));
@@ -530,6 +537,10 @@ export default function PromptsPage() {
         typeof apiPrompt.coverImageUrl === "string"
           ? apiPrompt.coverImageUrl || undefined
           : form.coverImageUrl || undefined,
+      coverImageSelected:
+        typeof apiPrompt.coverImageSelected === "boolean"
+          ? apiPrompt.coverImageSelected
+          : form.coverImageUrl.trim().length > 0 || (existingPrompt ? hasSelectedCoverImage(existingPrompt) : false),
       usage: typeof apiPrompt.usage === "number" ? apiPrompt.usage : 0,
       votes: typeof apiPrompt.votes === "number" ? apiPrompt.votes : 0,
       votersUpn: Array.isArray(apiPrompt.votersUpn)
@@ -766,6 +777,7 @@ export default function PromptsPage() {
             team: form.team.trim(),
             tags: normalizedTags,
             coverImageUrl: form.coverImageUrl || undefined,
+            coverImageSelected: !!form.coverImageUrl.trim(),
             updatedAt: new Date().toISOString(),
           };
           updatePromptInStore(locallyUpdated);
@@ -776,7 +788,7 @@ export default function PromptsPage() {
         }
 
         if (response.status === 413) {
-          setStatusMessage("The selected cover image is too large. Please choose a smaller image.");
+          setStatusMessage("Cover image is too large (max 2MB). Choose a smaller image.");
         } else if (
           providerModeFromResponse === "sharepoint"
           || isSharePointFailure(responseError)
@@ -874,7 +886,7 @@ export default function PromptsPage() {
         promptId: editingPromptId,
       });
       if (message.includes("quota") || message.includes("storage")) {
-        setStatusMessage("Cover image is too large for local storage. Please choose a smaller image.");
+        setStatusMessage("Cover image is too large (max 2MB). Choose a smaller image.");
       } else if (dataProviderMode === "sharepoint" || isSharePointFailure(message)) {
         setStatusMessage(SHAREPOINT_WRITE_ERROR_MESSAGE);
       } else {
@@ -963,6 +975,10 @@ export default function PromptsPage() {
           setShowSubmit(true);
         }}
         onChange={setSubmitForm}
+        onValidationMessage={(message) => {
+          setStatusMessage(message);
+          setStatusIntent("error");
+        }}
         onSubmit={submitPrompt}
       />
 

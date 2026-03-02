@@ -20,6 +20,9 @@ type ParsedDataUrl = {
 
 const ATTACHMENTS_LIBRARY_NAME = "Attachments";
 const ATTACHMENT_URLS_FIELD = "AttachmentUrls";
+const MAX_HERO_IMAGE_BYTES = 2_000_000;
+const ALLOWED_HERO_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp"]);
+const HERO_IMAGE_TOO_LARGE_MESSAGE = "Cover image is too large (max 2MB). Choose a smaller image.";
 
 function makeProviderError(message: string, code = "PROVIDER_ERROR"): Error & { code: string } {
   const error = new Error(message) as Error & { code: string };
@@ -169,6 +172,10 @@ function asGraphMessage(error: unknown): string {
   return "SharePoint Graph operation failed";
 }
 
+function hasProviderCode(error: unknown): error is Error & { code: string } {
+  return !!error && typeof error === "object" && typeof (error as { code?: unknown }).code === "string";
+}
+
 function sanitizeFileName(originalName: string): string {
   const baseName = path.basename(originalName || "").trim();
   const cleaned = baseName.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
@@ -195,6 +202,10 @@ function inferExtensionFromMime(mimeType: string): string {
   return "bin";
 }
 
+function isAllowedHeroMimeType(mimeType: string): boolean {
+  return ALLOWED_HERO_MIME_TYPES.has(mimeType.toLowerCase());
+}
+
 function parseDataUrl(value: string): ParsedDataUrl | null {
   const match = value.match(/^data:([^;,]+);base64,(.+)$/i);
   if (!match) return null;
@@ -213,6 +224,20 @@ function parseDataUrl(value: string): ParsedDataUrl | null {
   } catch {
     return null;
   }
+}
+
+function parseHeroDataUrl(value: string): ParsedDataUrl {
+  const parsed = parseDataUrl(value);
+  if (!parsed) {
+    throw makeProviderError("Invalid cover image payload", "VALIDATION_ERROR");
+  }
+  if (!isAllowedHeroMimeType(parsed.mimeType)) {
+    throw makeProviderError("Cover image must be PNG, JPG, or WEBP.", "VALIDATION_ERROR");
+  }
+  if (parsed.buffer.byteLength > MAX_HERO_IMAGE_BYTES) {
+    throw makeProviderError(HERO_IMAGE_TOO_LARGE_MESSAGE, "VALIDATION_ERROR");
+  }
+  return parsed;
 }
 
 function attachmentFromUrl(
@@ -285,6 +310,7 @@ function toPrompt(item: SharePointItem): PromptRecord {
     votedByUpns: votersUpn,
     tags,
     coverImageUrl,
+    coverImageSelected: !!coverImageUrl,
     attachments,
     createdAt,
     updatedAt,
@@ -330,7 +356,13 @@ export class SharePointDataProvider implements IDataProvider {
   }
 
   private toCreateFields(prompt: Prompt): Record<string, unknown> {
-    const safeCoverImageUrl = sanitizeFieldValue(prompt.coverImageUrl || "");
+    const coverImageSelected =
+      typeof prompt.coverImageSelected === "boolean"
+        ? prompt.coverImageSelected
+        : !!toText(prompt.coverImageUrl);
+    const safeCoverImageUrl = coverImageSelected
+      ? sanitizeFieldValue(prompt.coverImageUrl || "")
+      : "";
     return {
       Title: sanitizeFieldValue(prompt.title),
       PromptText: sanitizeFieldValue(prompt.promptText || prompt.text || ""),
@@ -384,6 +416,17 @@ export class SharePointDataProvider implements IDataProvider {
     return this.uploadPromptFile(siteId, driveId, promptId, finalName, parsed.buffer);
   }
 
+  private async uploadPromptHeroDataUrlAsFile(
+    siteId: string,
+    driveId: string,
+    promptId: string,
+    dataUrl: string
+  ): Promise<string> {
+    const parsed = parseHeroDataUrl(dataUrl);
+    const finalName = `hero-image.${parsed.extension}`;
+    return this.uploadPromptFile(siteId, driveId, promptId, finalName, parsed.buffer);
+  }
+
   async getPrompts(): Promise<Prompt[]> {
     const { siteId, listId } = await this.getGraphContext();
     try {
@@ -395,6 +438,7 @@ export class SharePointDataProvider implements IDataProvider {
         .map((item) => toPrompt(item))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.updatedAt.localeCompare(a.updatedAt));
     } catch (error) {
+      if (hasProviderCode(error)) throw error;
       throw makeProviderError(asGraphMessage(error));
     }
   }
@@ -411,7 +455,9 @@ export class SharePointDataProvider implements IDataProvider {
     const coverImageIncluded =
       typeof explicitHeroFlag === "boolean"
         ? explicitHeroFlag
-        : !!toText(prompt.coverImageUrl);
+        : typeof prompt.coverImageSelected === "boolean"
+          ? prompt.coverImageSelected
+          : !!toText(prompt.coverImageUrl);
     const normalizedAttachments = Array.isArray(prompt.attachments) ? prompt.attachments : [];
     const normalized: Prompt = {
       ...prompt,
@@ -419,8 +465,16 @@ export class SharePointDataProvider implements IDataProvider {
       updatedAt: prompt.updatedAt || prompt.createdAt || now,
       tags: Array.isArray(prompt.tags) ? prompt.tags : [],
       coverImageUrl: coverImageIncluded ? prompt.coverImageUrl : "",
+      coverImageSelected: coverImageIncluded,
       attachments: normalizedAttachments,
     };
+
+    if (
+      coverImageIncluded
+      && toText(normalized.coverImageUrl).toLowerCase().startsWith("data:image/")
+    ) {
+      parseHeroDataUrl(normalized.coverImageUrl || "");
+    }
 
     try {
       const payload = (await graphFetch(`/sites/${siteId}/lists/${listId}/items`, {
@@ -441,12 +495,11 @@ export class SharePointDataProvider implements IDataProvider {
 
       let nextHeroImageUrl = sanitizeFieldValue(normalized.coverImageUrl || "");
       if (coverImageIncluded && driveId && toText(normalized.coverImageUrl).toLowerCase().startsWith("data:image/")) {
-        const uploadedHeroUrl = await this.uploadPromptDataUrlAsFile(
+        const uploadedHeroUrl = await this.uploadPromptHeroDataUrlAsFile(
           siteId,
           driveId,
           createdId,
-          normalized.coverImageUrl || "",
-          "hero-image"
+          normalized.coverImageUrl || ""
         );
         nextHeroImageUrl = uploadedHeroUrl || "";
       }
@@ -525,17 +578,18 @@ export class SharePointDataProvider implements IDataProvider {
         const coverImageUrl = toText(patch.coverImageUrl);
         if (coverImageUrl.toLowerCase().startsWith("data:image/")) {
           const driveId = await getDriveIdForLibrary(ATTACHMENTS_LIBRARY_NAME);
-          const uploadedHeroUrl = await this.uploadPromptDataUrlAsFile(
+          const uploadedHeroUrl = await this.uploadPromptHeroDataUrlAsFile(
             siteId,
             driveId,
             id,
-            coverImageUrl,
-            "hero-image"
+            coverImageUrl
           );
           fieldsPatch.HeroImageUrl = uploadedHeroUrl || "";
         } else {
           fieldsPatch.HeroImageUrl = sanitizeFieldValue(coverImageUrl);
         }
+      } else if (patch.coverImageSelected === false) {
+        fieldsPatch.HeroImageUrl = "";
       }
 
       await graphFetch(`/sites/${siteId}/lists/${listId}/items/${encodeURIComponent(id)}/fields`, {
@@ -544,6 +598,7 @@ export class SharePointDataProvider implements IDataProvider {
       });
     } catch (error) {
       if (isNotFoundGraphError(error)) throw makeNotFoundError();
+      if (hasProviderCode(error)) throw error;
       throw makeProviderError(asGraphMessage(error));
     }
   }

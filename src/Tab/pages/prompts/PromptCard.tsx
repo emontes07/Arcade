@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Badge, Button, Card, Text, makeStyles, tokens } from "@fluentui/react-components";
-import { AttachmentRecord, PromptRecord } from "../../models/prompt";
+import { PromptRecord } from "../../models/prompt";
 import { getAppIcon } from "../../ui/appIcons";
 import defaultPromptImage from "../../assets/prompt-default.png";
 
@@ -66,10 +66,16 @@ const useStyles = makeStyles({
     whiteSpace: "nowrap",
   },
   promptText: {
-    whiteSpace: "pre-wrap",
+    whiteSpace: "normal",
     overflowWrap: "anywhere",
     wordBreak: "break-word",
     minWidth: 0,
+    display: "-webkit-box",
+    WebkitBoxOrient: "vertical",
+    WebkitLineClamp: 4,
+    overflow: "hidden",
+    lineHeight: "22px",
+    minHeight: "88px",
   },
   tags: {
     display: "flex",
@@ -111,22 +117,9 @@ function getPromptAuthorLabel(prompt: PromptRecord): string {
   return "Unknown";
 }
 
-function getAttachmentImageUrl(attachments: AttachmentRecord[] | undefined): string {
-  const imageAttachment = (attachments || []).find((attachment) => {
-    const contentType = (attachment.contentType || "").toLowerCase();
-    return contentType.startsWith("image/") && !!attachment.url?.trim();
-  });
-
-  return imageAttachment?.url?.trim() || "";
-}
-
 function getPromptImageSrc(prompt: PromptRecord, defaultPromptImageUrl?: string): string {
   const coverImageUrl = (prompt.coverImageUrl || "").trim();
   if (coverImageUrl) return coverImageUrl;
-
-  const attachmentImageUrl = getAttachmentImageUrl(prompt.attachments);
-  if (attachmentImageUrl) return attachmentImageUrl;
-
   return (defaultPromptImageUrl || "").trim() || defaultPromptImage;
 }
 

@@ -39,6 +39,7 @@ export type PromptRecord = {
   tags: string[];
   examples?: string[];
   coverImageUrl?: string;
+  coverImageSelected?: boolean;
   attachments?: AttachmentRecord[];
   updatedAt: string;
 

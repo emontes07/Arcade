@@ -99,6 +99,10 @@ function withDefaults(prompt: PromptRecord): PromptRecord {
         ? prompt.tags
         : []
     ),
+    coverImageSelected:
+      typeof (prompt as Partial<PromptRecord>).coverImageSelected === "boolean"
+        ? !!(prompt as Partial<PromptRecord>).coverImageSelected
+        : !!normalizeIdentityValue((prompt as Partial<PromptRecord>).coverImageUrl),
     attachments: Array.isArray(prompt.attachments)
       ? prompt.attachments.filter(isAttachmentRecord).map(normalizeAttachmentRecord)
       : [],
