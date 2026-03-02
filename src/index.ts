@@ -6,6 +6,7 @@ import { App, HttpPlugin, IPlugin } from "@microsoft/teams.apps";
 import { ConsoleLogger } from "@microsoft/teams.common/logging";
 import { DevtoolsPlugin } from "@microsoft/teams.dev";
 import { registerPromptsRoutes } from "./server/routes/prompts";
+import { getDataProviderMode } from "./server/data/providerFactory";
 
 // Use require to avoid needing @types/express for d.ts builds
 const express: any = require("express");
@@ -55,6 +56,12 @@ ex.get("/health", (_req: any, res: any) => {
     ok: true,
     https: !!(fileExists(keyPath) && fileExists(crtPath)),
     time: new Date().toISOString(),
+  });
+});
+
+ex.get("/api/config", (_req: any, res: any) => {
+  res.json({
+    dataProvider: getDataProviderMode(),
   });
 });
 

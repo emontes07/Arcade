@@ -70,11 +70,35 @@ Or pass URL directly:
 ./infra/sharepoint/provision.ps1 -SiteUrl "https://contoso.sharepoint.com/sites/AdoptionArcade"
 ```
 
+## Schema update / re-run
+
+Provisioning is safe to re-run against the same site. Existing lists/fields print `exists` and are left in place.
+
+```bash
+SITE_URL="https://contoso.sharepoint.com/sites/AdoptionArcade" node infra/sharepoint/provision.js
+```
+
+PowerShell:
+
+```powershell
+$env:SITE_URL = "https://contoso.sharepoint.com/sites/AdoptionArcade"
+node infra/sharepoint/provision.js
+```
+
 ## Idempotency behavior
 
 - If a list/library already exists, script prints `exists` and continues.
+- Fields are created at **list scope** (`--listTitle`) and verified by internal name after creation.
 - If a field already exists, script prints `exists` and continues.
+- A field is only reported as `created` after a follow-up field list confirms it exists.
 - `AdminSettings` seed keys are added only if missing.
+- If any `m365` command fails, provisioning stops and exits non-zero with stdout/stderr.
+
+## Choice fields
+
+- `App` and `Department` choices come from `schema.json` field XML.
+- Re-running provisioning **does not overwrite existing choice sets** automatically.  
+  To change existing choices, update the field manually (or implement an explicit update/migration step).
 
 ## Outputs
 
@@ -106,3 +130,4 @@ You should see:
 
 - This milestone provisions schema only. Runtime SharePoint API wiring is intentionally out of scope.
 - Ensure you are authenticated to the same tenant where the target site exists.
+- If you ran provisioning before v1.2, you may have duplicate columns (for example `Prompt text` vs `PromptText`). Prefer `PromptText`.

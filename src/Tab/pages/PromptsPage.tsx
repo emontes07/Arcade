@@ -123,6 +123,28 @@ type ApiErrorPayload = {
   error?: string;
 };
 
+type ProviderMode = "local" | "sharepoint" | "unknown";
+const SHAREPOINT_WRITE_ERROR_MESSAGE =
+  "SharePoint write failed. Images/attachments are not supported yet. See console for details.";
+
+function normalizeProviderMode(value: string | null): ProviderMode {
+  const normalized = (value || "").trim().toLowerCase();
+  if (normalized === "local" || normalized === "sharepoint") {
+    return normalized;
+  }
+  return "unknown";
+}
+
+function isSharePointFailure(message: string): boolean {
+  const normalized = message.trim().toLowerCase();
+  if (!normalized) return false;
+  return (
+    normalized.includes("sharepoint") ||
+    normalized.includes("m365 command failed") ||
+    normalized.includes("site_url")
+  );
+}
+
 function isUserCanceledShare(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
 
@@ -149,6 +171,7 @@ export default function PromptsPage() {
   const [selectedPrompt, setSelectedPrompt] = React.useState<PromptRecord | null>(null);
   const [statusMessage, setStatusMessage] = React.useState<string | null>(null);
   const [statusIntent, setStatusIntent] = React.useState<"success" | "error">("success");
+  const [dataProviderMode, setDataProviderMode] = React.useState<ProviderMode>("unknown");
   const [showSubmit, setShowSubmit] = React.useState(false);
   const [submitMode, setSubmitMode] = React.useState<"create" | "edit">("create");
   const [editingPromptId, setEditingPromptId] = React.useState<string | null>(null);
@@ -159,6 +182,41 @@ export default function PromptsPage() {
     setPrompts(getAllPrompts());
     return subscribePrompts(() => setPrompts(getAllPrompts()));
   }, []);
+
+  React.useEffect(() => {
+    let cancelled = false;
+
+    async function loadProviderMode() {
+      try {
+        const response = await fetch("/api/config");
+        if (!response.ok) return;
+        const payload = (await response.json().catch(() => null)) as { dataProvider?: string } | null;
+        const mode = normalizeProviderMode(payload?.dataProvider ?? null);
+        if (!cancelled && mode !== "unknown") {
+          setDataProviderMode(mode);
+        }
+      } catch {
+        // Best effort mode detection; routes also return x-data-provider headers.
+      }
+    }
+
+    void loadProviderMode();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (dataProviderMode !== "sharepoint") return;
+    setSubmitForm((current) => {
+      if (!current.coverImageUrl && current.attachments.length === 0) return current;
+      return {
+        ...current,
+        coverImageUrl: "",
+        attachments: [],
+      };
+    });
+  }, [dataProviderMode]);
 
   React.useEffect(() => {
     const timeoutId = window.setTimeout(() => setDebouncedQuery(query), 200);
@@ -172,9 +230,9 @@ export default function PromptsPage() {
 
   React.useEffect(() => {
     if (!statusMessage) return;
-    const timeoutId = window.setTimeout(() => setStatusMessage(null), 2600);
+    const timeoutId = window.setTimeout(() => setStatusMessage(null), statusIntent === "error" ? 9000 : 3200);
     return () => window.clearTimeout(timeoutId);
-  }, [statusMessage]);
+  }, [statusMessage, statusIntent]);
 
   React.useEffect(() => {
     if (!selectedPrompt) return;
@@ -262,11 +320,83 @@ export default function PromptsPage() {
 
   async function copyPrompt(prompt: PromptRecord) {
     const copied = await copyToClipboard(prompt.text);
-    if (copied) {
+    if (!copied) {
+      setStatusMessage("Clipboard is unavailable in this context.");
+      setStatusIntent("error");
+      return;
+    }
+
+    let providerModeFromResponse: ProviderMode = "unknown";
+    let copyWriteFailed = false;
+    try {
+      const response = await fetch(`/api/prompts/${encodeURIComponent(prompt.id)}/usage`, {
+        method: "POST",
+      });
+      providerModeFromResponse = normalizeProviderMode(response.headers.get("x-data-provider"));
+      if (providerModeFromResponse !== "unknown") {
+        setDataProviderMode(providerModeFromResponse);
+      }
+
+      const payload = (await response.json().catch(() => null)) as PromptRecord | ApiErrorPayload | null;
+      if (!response.ok) {
+        const responseError =
+          payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+            ? payload.error
+            : "";
+        console.error("Prompt usage increment failed", {
+          status: response.status,
+          providerMode: providerModeFromResponse,
+          error: responseError,
+          payload,
+          promptId: prompt.id,
+        });
+        setStatusMessage(
+          providerModeFromResponse === "sharepoint" || isSharePointFailure(responseError)
+            ? SHAREPOINT_WRITE_ERROR_MESSAGE
+            : "Copied prompt, but could not update usage right now."
+        );
+        setStatusIntent("error");
+        return;
+      }
+
+      if (payload && typeof payload === "object" && !Array.isArray(payload) && "id" in payload) {
+        const updatedPrompt = toLocalPromptRecord(
+          payload as PromptRecord,
+          {
+            app: prompt.app,
+            team: prompt.team,
+            title: prompt.title,
+            promptText: prompt.text,
+            tags: prompt.tags || [],
+            customTagText: "",
+            coverImageUrl: prompt.coverImageUrl || "",
+            attachments: [],
+          },
+          prompt
+        );
+        updatePromptInStore(updatedPrompt);
+      } else {
+        updatePromptUsage(prompt.id, 1);
+      }
+    } catch (error) {
+      console.error("Prompt usage increment failed", {
+        error,
+        promptId: prompt.id,
+      });
+      copyWriteFailed = true;
       updatePromptUsage(prompt.id, 1);
     }
-    setStatusMessage(copied ? "Copied prompt to clipboard." : "Clipboard is unavailable in this context.");
-    setStatusIntent(copied ? "success" : "error");
+    if (copyWriteFailed) {
+      setStatusMessage(
+        dataProviderMode === "sharepoint" || providerModeFromResponse === "sharepoint"
+          ? SHAREPOINT_WRITE_ERROR_MESSAGE
+          : "Copied prompt, but could not update usage right now."
+      );
+      setStatusIntent("error");
+      return;
+    }
+    setStatusMessage("Copied prompt to clipboard.");
+    setStatusIntent("success");
   }
 
   async function sharePrompt(prompt: PromptRecord) {
@@ -300,21 +430,88 @@ export default function PromptsPage() {
   }
 
   function upvote(prompt: PromptRecord) {
-    const updated = upvotePrompt(prompt.id, currentUser.upn);
-    if (!updated) {
-      setStatusMessage("Could not upvote this prompt.");
-      setStatusIntent("error");
-      return;
-    }
-    const voterKey = currentUser.upn.trim().toLowerCase();
-    const voters = Array.isArray(updated.votersUpn)
-      ? updated.votersUpn
-      : Array.isArray(updated.votedByUpns)
-        ? updated.votedByUpns
-        : [];
-    const isNowVoted = !!voterKey && voters.some((upn) => upn.trim().toLowerCase() === voterKey);
-    setStatusMessage(isNowVoted ? "Thanks for your vote." : "Vote removed.");
-    setStatusIntent("success");
+    void (async () => {
+      try {
+        const response = await fetch(`/api/prompts/${encodeURIComponent(prompt.id)}/vote`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ voterUpn: currentUser.upn }),
+        });
+        const providerModeFromResponse = normalizeProviderMode(response.headers.get("x-data-provider"));
+        if (providerModeFromResponse !== "unknown") {
+          setDataProviderMode(providerModeFromResponse);
+        }
+
+        const payload = (await response.json().catch(() => null)) as PromptRecord | ApiErrorPayload | null;
+        if (!response.ok) {
+          const responseError =
+            payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+              ? payload.error
+              : "";
+          console.error("Prompt vote failed", {
+            status: response.status,
+            providerMode: providerModeFromResponse,
+            error: responseError,
+            payload,
+            promptId: prompt.id,
+            voterUpn: currentUser.upn,
+          });
+          setStatusMessage(
+            providerModeFromResponse === "sharepoint" || isSharePointFailure(responseError)
+              ? SHAREPOINT_WRITE_ERROR_MESSAGE
+              : "Could not upvote this prompt."
+          );
+          setStatusIntent("error");
+          return;
+        }
+
+        if (!payload || typeof payload !== "object" || Array.isArray(payload) || !("id" in payload)) {
+          setStatusMessage("Could not upvote this prompt.");
+          setStatusIntent("error");
+          return;
+        }
+
+        const updatedPrompt = toLocalPromptRecord(
+          payload as PromptRecord,
+          {
+            app: prompt.app,
+            team: prompt.team,
+            title: prompt.title,
+            promptText: prompt.text,
+            tags: prompt.tags || [],
+            customTagText: "",
+            coverImageUrl: prompt.coverImageUrl || "",
+            attachments: [],
+          },
+          prompt
+        );
+        updatePromptInStore(updatedPrompt);
+
+        const voterKey = currentUser.upn.trim().toLowerCase();
+        const voters = Array.isArray(updatedPrompt.votersUpn)
+          ? updatedPrompt.votersUpn
+          : Array.isArray(updatedPrompt.votedByUpns)
+            ? updatedPrompt.votedByUpns
+            : [];
+        const isNowVoted = !!voterKey && voters.some((upn) => upn.trim().toLowerCase() === voterKey);
+        setStatusMessage(isNowVoted ? "Thanks for your vote." : "Vote removed.");
+        setStatusIntent("success");
+      } catch (error) {
+        console.error("Prompt vote failed", {
+          error,
+          promptId: prompt.id,
+          voterUpn: currentUser.upn,
+        });
+        const updated = upvotePrompt(prompt.id, currentUser.upn);
+        if (!updated) {
+          setStatusMessage("Could not upvote this prompt.");
+          setStatusIntent("error");
+          return;
+        }
+        setStatusMessage("Thanks for your vote.");
+        setStatusIntent("success");
+      }
+    })();
   }
 
   function toLocalPromptRecord(apiPrompt: PromptRecord, form: SubmitForm, existingPrompt?: PromptRecord): PromptRecord {
@@ -484,9 +681,17 @@ export default function PromptsPage() {
 
   async function submitPrompt() {
     const form = submitForm;
+    const sharePointMode = dataProviderMode === "sharepoint";
+    const sanitizedCoverImageUrl = sharePointMode ? "" : form.coverImageUrl;
+    const pendingAttachments = sharePointMode ? [] : form.attachments;
     const normalizedTags = normalizePromptTagInputs(form.tags || []);
     if (!form.app.trim() || !form.team.trim() || !form.title.trim() || !form.promptText.trim()) {
       setStatusMessage("Please fill all required fields.");
+      setStatusIntent("error");
+      return;
+    }
+    if (normalizedTags.length === 0) {
+      setStatusMessage("Select at least 1 tag.");
       setStatusIntent("error");
       return;
     }
@@ -515,27 +720,34 @@ export default function PromptsPage() {
 
     try {
       const editPromptId = editingPromptId || "";
+      const requestBody = {
+        title: form.title.trim(),
+        promptText: form.promptText.trim(),
+        app: form.app.trim(),
+        team: form.team.trim(),
+        tags: normalizedTags,
+        createdByUpn,
+        createdByName,
+        ...(sharePointMode
+          ? { coverImageUrl: "" }
+          : isEditMode
+            ? { coverImageUrl: sanitizedCoverImageUrl || "" }
+            : sanitizedCoverImageUrl
+              ? { coverImageUrl: sanitizedCoverImageUrl }
+              : {}),
+      };
       const response = await fetch(
         isEditMode ? `/api/prompts/${encodeURIComponent(editPromptId)}` : "/api/prompts",
         {
           method: isEditMode ? "PUT" : "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            title: form.title.trim(),
-            promptText: form.promptText.trim(),
-            app: form.app.trim(),
-            team: form.team.trim(),
-            tags: normalizedTags,
-            createdByUpn,
-            createdByName,
-            ...(isEditMode
-              ? { coverImageUrl: form.coverImageUrl || "" }
-              : form.coverImageUrl
-                ? { coverImageUrl: form.coverImageUrl }
-                : {}),
-          }),
+          body: JSON.stringify(requestBody),
         }
       );
+      const providerModeFromResponse = normalizeProviderMode(response.headers.get("x-data-provider"));
+      if (providerModeFromResponse !== "unknown") {
+        setDataProviderMode(providerModeFromResponse);
+      }
 
       const payload = (await response.json().catch(() => null)) as
         | ApiErrorPayload
@@ -569,8 +781,28 @@ export default function PromptsPage() {
 
         if (response.status === 413) {
           setStatusMessage("The selected cover image is too large. Please choose a smaller image.");
+        } else if (
+          providerModeFromResponse === "sharepoint"
+          || isSharePointFailure(responseError)
+        ) {
+          console.error("Prompt submit failed", {
+            status: response.status,
+            providerMode: providerModeFromResponse,
+            error: responseError,
+            payload,
+            requestBody: {
+              title: requestBody.title,
+              app: requestBody.app,
+              team: requestBody.team,
+              tags: requestBody.tags,
+              promptTextLength: requestBody.promptText.length,
+              coverImageIncluded: typeof requestBody.coverImageUrl === "string" && !!requestBody.coverImageUrl,
+              attachmentCount: pendingAttachments.length,
+            },
+          });
+          setStatusMessage(SHAREPOINT_WRITE_ERROR_MESSAGE);
         } else if (responseError === "Validation failed") {
-          setStatusMessage("Please choose app/department and add title/prompt text, then try again.");
+          setStatusMessage("Please choose app/department, add title/prompt text, and select at least one tag.");
         } else if (responseError) {
           setStatusMessage(responseError);
         } else {
@@ -595,9 +827,13 @@ export default function PromptsPage() {
       const existingPrompt = isEditMode
         ? prompts.find((prompt) => prompt.id === savedId || prompt.id === editPromptId)
         : undefined;
+      const shouldIgnoreAttachments =
+        sharePointMode
+        || providerModeFromResponse === "sharepoint"
+        || (providerModeFromResponse === "unknown" && dataProviderMode === "sharepoint");
       const { uploadedCount, failedCount } =
-        savedId && form.attachments.length > 0
-          ? await uploadPendingAttachments(savedId, form.attachments)
+        savedId && pendingAttachments.length > 0 && !shouldIgnoreAttachments
+          ? await uploadPendingAttachments(savedId, pendingAttachments)
           : { uploadedCount: 0, failedCount: 0 };
 
       const nextPrompt = toLocalPromptRecord(
@@ -606,7 +842,9 @@ export default function PromptsPage() {
           id: savedId,
           tags: Array.isArray(saved.tags) ? saved.tags : normalizedTags,
         },
-        form,
+        shouldIgnoreAttachments
+          ? { ...form, coverImageUrl: "", attachments: [] }
+          : { ...form, coverImageUrl: sanitizedCoverImageUrl, attachments: pendingAttachments },
         existingPrompt
       );
 
@@ -622,9 +860,12 @@ export default function PromptsPage() {
       }
 
       const actionLabel = isEditMode ? "Prompt updated." : "Prompt submitted.";
-      if (form.attachments.length > 0 && failedCount > 0) {
+      if (shouldIgnoreAttachments && form.attachments.length > 0) {
+        setStatusMessage(`${actionLabel} Images/attachments are not supported yet in SharePoint mode, so files were skipped.`);
+        setStatusIntent("success");
+      } else if (pendingAttachments.length > 0 && failedCount > 0) {
         setStatusMessage(
-          `${actionLabel} Uploaded ${uploadedCount}/${form.attachments.length} attachments.`
+          `${actionLabel} Uploaded ${uploadedCount}/${pendingAttachments.length} attachments.`
         );
         setStatusIntent("error");
       } else if (uploadedCount > 0) {
@@ -636,8 +877,16 @@ export default function PromptsPage() {
       }
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message.toLowerCase() : "";
+      console.error("Prompt submit failed", {
+        error,
+        providerMode: dataProviderMode,
+        submitMode,
+        promptId: editingPromptId,
+      });
       if (message.includes("quota") || message.includes("storage")) {
         setStatusMessage("Cover image is too large for local storage. Please choose a smaller image.");
+      } else if (dataProviderMode === "sharepoint" || isSharePointFailure(message)) {
+        setStatusMessage(SHAREPOINT_WRITE_ERROR_MESSAGE);
       } else {
         setStatusMessage(
           submitMode === "edit" ? "Could not update prompt right now. Please try again." : "Could not submit prompt right now. Please try again."
@@ -709,6 +958,7 @@ export default function PromptsPage() {
         mode={submitMode}
         values={submitForm}
         suggestedTags={suggestedTags}
+        mediaUploadEnabled={dataProviderMode !== "sharepoint"}
         onOpenChange={(open) => {
           if (!open) {
             closeSubmitDialog();

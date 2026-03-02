@@ -9,7 +9,32 @@ const ROOT_DIR = path.resolve(__dirname, "..", "..");
 const SCHEMA_PATH = path.join(__dirname, "schema.json");
 const OUTPUT_PATH = path.join(__dirname, "output.json");
 
-function runM365(args, options = {}) {
+const REQUIRED_PROMPTS_FIELDS = [
+  "PromptText",
+  "App",
+  "Department",
+  "Tags",
+  "CreatedByUpn",
+  "CreatedByName",
+  "CreatedAt",
+  "UpdatedAt",
+  "UpvoteCount",
+  "UsageCount",
+  "VotersUpn",
+  "ArcadeId",
+  "HeroImageUrl",
+];
+
+function parseJson(text) {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function run(args) {
   const result = spawnSync("m365", args, {
     cwd: ROOT_DIR,
     encoding: "utf8",
@@ -18,28 +43,23 @@ function runM365(args, options = {}) {
 
   const stdout = (result.stdout || "").trim();
   const stderr = (result.stderr || "").trim();
-  const ok = result.status === 0;
+  const status = typeof result.status === "number" ? result.status : 1;
 
-  if (!ok && !options.allowFailure) {
+  if (status !== 0) {
     const command = ["m365", ...args].join(" ");
-    throw new Error(`Command failed (${result.status}): ${command}\n${stderr || stdout}`);
-  }
-
-  let json = null;
-  if (stdout) {
-    try {
-      json = JSON.parse(stdout);
-    } catch {
-      json = null;
-    }
+    throw new Error(
+      `[sharepoint] Command failed (${status})\n` +
+      `Command: ${command}\n` +
+      `stdout:\n${stdout || "(empty)"}\n` +
+      `stderr:\n${stderr || "(empty)"}`
+    );
   }
 
   return {
-    ok,
-    status: result.status,
+    status,
     stdout,
     stderr,
-    json,
+    json: parseJson(stdout),
   };
 }
 
@@ -92,34 +112,48 @@ function getListId(payload) {
   return "";
 }
 
-function isAlreadyExistsError(text) {
-  const value = (text || "").toLowerCase();
+function normalizeName(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+function getFieldInternalName(field) {
+  if (!field || typeof field !== "object") return "";
   return (
-    value.includes("already exists") ||
-    value.includes("duplicate") ||
-    value.includes("a duplicate field name") ||
-    value.includes("cannot complete this action")
+    String(field.InternalName || "").trim() ||
+    String(field.Name || "").trim() ||
+    String(field.StaticName || "").trim() ||
+    String(field.EntityPropertyName || "").trim() ||
+    ""
   );
 }
 
-function getListByTitle(siteUrl, title) {
-  const result = runM365([
-    "spo",
-    "list",
-    "get",
-    "--webUrl",
-    siteUrl,
-    "--title",
-    title,
-    "--output",
-    "json",
-  ], { allowFailure: true });
+function getFieldMetaFromXml(xml, fallbackName) {
+  const source = String(xml || "");
+  const nameMatch = source.match(/\bName="([^"]+)"/i);
+  const displayNameMatch = source.match(/\bDisplayName="([^"]+)"/i);
+  const typeMatch = source.match(/\bType="([^"]+)"/i);
 
-  if (!result.ok || !result.json) {
-    return null;
+  const internalName = (fallbackName || (nameMatch ? nameMatch[1] : "") || "").trim();
+  if (!internalName) {
+    throw new Error(`Field definition is missing Name/internal name. XML: ${source}`);
   }
 
-  return result.json;
+  return {
+    internalName,
+    displayName: (displayNameMatch ? displayNameMatch[1] : internalName).trim(),
+    type: (typeMatch ? typeMatch[1] : "Unknown").trim(),
+  };
+}
+
+function listAllLists(siteUrl) {
+  const result = run(["spo", "list", "list", "--webUrl", siteUrl, "--output", "json"]);
+  return Array.isArray(result.json) ? result.json : [];
+}
+
+function getListByTitle(siteUrl, title) {
+  const lists = listAllLists(siteUrl);
+  const key = normalizeName(title);
+  return lists.find((item) => normalizeName(item.Title || item.title) === key) || null;
 }
 
 function ensureList(siteUrl, listDef) {
@@ -133,7 +167,7 @@ function ensureList(siteUrl, listDef) {
     };
   }
 
-  runM365([
+  run([
     "spo",
     "list",
     "add",
@@ -150,6 +184,10 @@ function ensureList(siteUrl, listDef) {
   ]);
 
   list = getListByTitle(siteUrl, listDef.title);
+  if (!list) {
+    throw new Error(`List '${listDef.title}' creation could not be verified.`);
+  }
+
   return {
     title: listDef.title,
     id: getListId(list),
@@ -158,8 +196,34 @@ function ensureList(siteUrl, listDef) {
   };
 }
 
-function ensureField(siteUrl, listTitle, field) {
-  const result = runM365([
+function listFields(siteUrl, listTitle) {
+  const result = run([
+    "spo",
+    "field",
+    "list",
+    "--webUrl",
+    siteUrl,
+    "--listTitle",
+    listTitle,
+    "--output",
+    "json",
+  ]);
+
+  return Array.isArray(result.json) ? result.json : [];
+}
+
+function fieldExists(fields, internalName) {
+  const key = normalizeName(internalName);
+  return fields.some((field) => normalizeName(getFieldInternalName(field)) === key);
+}
+
+function ensureListField({ siteUrl, listTitle, internalName, displayName, type, xml }) {
+  const fieldsBefore = listFields(siteUrl, listTitle);
+  if (fieldExists(fieldsBefore, internalName)) {
+    return "exists";
+  }
+
+  run([
     "spo",
     "field",
     "add",
@@ -168,21 +232,36 @@ function ensureField(siteUrl, listTitle, field) {
     "--listTitle",
     listTitle,
     "--xml",
-    field.xml,
+    xml,
     "--output",
     "json",
-  ], { allowFailure: true });
+  ]);
 
-  if (result.ok) {
-    return "created";
+  const fieldsAfter = listFields(siteUrl, listTitle);
+  if (!fieldExists(fieldsAfter, internalName)) {
+    throw new Error(
+      `Field '${internalName}' (${displayName}, ${type}) was reported as added but was not found on list '${listTitle}'.`
+    );
   }
 
-  const combined = `${result.stderr}\n${result.stdout}`;
-  if (isAlreadyExistsError(combined)) {
-    return "exists";
-  }
+  return "created";
+}
 
-  throw new Error(`Failed to ensure field '${field.name}' in list '${listTitle}': ${combined}`);
+function ensurePromptsSchemaCoverage(listDef) {
+  if (listDef.title !== "Prompts") return;
+
+  const fieldNames = new Set(
+    (Array.isArray(listDef.fields) ? listDef.fields : [])
+      .map((field) => String(field && field.name ? field.name : "").trim())
+      .filter(Boolean)
+  );
+
+  const missing = REQUIRED_PROMPTS_FIELDS.filter((name) => !fieldNames.has(name));
+  if (missing.length > 0) {
+    throw new Error(
+      `schema.json Prompts list is missing required fields: ${missing.join(", ")}`
+    );
+  }
 }
 
 function escapeODataValue(value) {
@@ -191,7 +270,7 @@ function escapeODataValue(value) {
 
 function adminSettingExists(siteUrl, key) {
   const filter = `Key eq '${escapeODataValue(key)}'`;
-  const result = runM365([
+  const result = run([
     "spo",
     "listitem",
     "list",
@@ -205,10 +284,9 @@ function adminSettingExists(siteUrl, key) {
     "ID,Title,Key",
     "--output",
     "json",
-  ], { allowFailure: true });
+  ]);
 
-  if (!result.ok || !Array.isArray(result.json)) return false;
-  return result.json.length > 0;
+  return Array.isArray(result.json) && result.json.length > 0;
 }
 
 function ensureAdminSetting(siteUrl, item) {
@@ -216,7 +294,7 @@ function ensureAdminSetting(siteUrl, item) {
     return "exists";
   }
 
-  const addResult = runM365([
+  run([
     "spo",
     "listitem",
     "add",
@@ -232,18 +310,13 @@ function ensureAdminSetting(siteUrl, item) {
     item.value,
     "--output",
     "json",
-  ], { allowFailure: true });
+  ]);
 
-  if (addResult.ok) {
-    return "created";
+  if (!adminSettingExists(siteUrl, item.key)) {
+    throw new Error(`AdminSettings key '${item.key}' was not found after creation.`);
   }
 
-  const combined = `${addResult.stderr}\n${addResult.stdout}`;
-  if (isAlreadyExistsError(combined)) {
-    return "exists";
-  }
-
-  throw new Error(`Failed to seed AdminSettings key '${item.key}': ${combined}`);
+  return "created";
 }
 
 async function resolveSiteUrl() {
@@ -263,37 +336,48 @@ async function resolveSiteUrl() {
   return parsed;
 }
 
+function validateM365Login() {
+  run(["--version"]);
+  const statusResult = run(["status", "--output", "json"]);
+  if (!statusResult.json || typeof statusResult.json !== "object" || !statusResult.json.connectedAs) {
+    throw new Error("Not logged in. Run 'm365 login' and retry.");
+  }
+}
+
 async function main() {
   const schema = readSchema();
   const siteUrl = await resolveSiteUrl();
 
   console.log(`[sharepoint] Site: ${siteUrl}`);
-  runM365(["--version"]);
-
-  const loginStatus = runM365(["status", "--output", "json"], { allowFailure: true });
-  if (!loginStatus.ok || !loginStatus.json || !loginStatus.json.connectedAs) {
-    throw new Error("Not logged in. Run 'm365 login' and retry.");
-  }
-
-  runM365(["spo", "web", "get", "--url", siteUrl, "--output", "json"]);
+  validateM365Login();
+  run(["spo", "web", "get", "--url", siteUrl, "--output", "json"]);
 
   const artifacts = [];
 
   for (const listDef of schema.lists) {
+    ensurePromptsSchemaCoverage(listDef);
     const info = ensureList(siteUrl, listDef);
     artifacts.push(info);
     console.log(`[sharepoint] ${info.status.toUpperCase()} list: ${listDef.title}`);
 
     const fields = Array.isArray(listDef.fields) ? listDef.fields : [];
-    for (const field of fields) {
-      const status = ensureField(siteUrl, listDef.title, field);
-      console.log(`  - ${status === "created" ? "created" : "exists"} field: ${field.name}`);
+    for (const fieldDef of fields) {
+      const meta = getFieldMetaFromXml(fieldDef.xml, fieldDef.name);
+      const status = ensureListField({
+        siteUrl,
+        listTitle: listDef.title,
+        internalName: meta.internalName,
+        displayName: meta.displayName,
+        type: meta.type,
+        xml: fieldDef.xml,
+      });
+      console.log(`  - ${status} field: ${meta.internalName}`);
     }
 
     if (listDef.title === "AdminSettings" && Array.isArray(listDef.seed)) {
       for (const item of listDef.seed) {
         const status = ensureAdminSetting(siteUrl, item);
-        console.log(`  - ${status === "created" ? "created" : "exists"} setting: ${item.key}`);
+        console.log(`  - ${status} setting: ${item.key}`);
       }
     }
   }
@@ -307,8 +391,12 @@ async function main() {
   const output = {
     siteUrl,
     timestamp: new Date().toISOString(),
-    lists: artifacts.filter((item) => item.kind === "GenericList").map((item) => ({ name: item.title, id: item.id })),
-    libraries: artifacts.filter((item) => item.kind === "DocumentLibrary").map((item) => ({ name: item.title, id: item.id })),
+    lists: artifacts
+      .filter((item) => item.kind === "GenericList")
+      .map((item) => ({ name: item.title, id: item.id })),
+    libraries: artifacts
+      .filter((item) => item.kind === "DocumentLibrary")
+      .map((item) => ({ name: item.title, id: item.id })),
   };
 
   fs.writeFileSync(OUTPUT_PATH, `${JSON.stringify(output, null, 2)}\n`, "utf8");
@@ -323,6 +411,9 @@ async function main() {
     }))
   );
   console.log(`[sharepoint] Wrote output: ${path.relative(ROOT_DIR, OUTPUT_PATH)}`);
+
+  console.log("\n[sharepoint] Validation commands:");
+  console.log(`m365 spo field list --webUrl "${siteUrl}" --listTitle "Prompts" --output json`);
 }
 
 main().catch((error) => {
@@ -330,3 +421,4 @@ main().catch((error) => {
   console.error(error instanceof Error ? error.message : error);
   process.exit(1);
 });
+

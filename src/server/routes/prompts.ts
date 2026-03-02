@@ -3,17 +3,9 @@ import fs from "fs";
 import multer from "multer";
 import path from "path";
 
-import { PROMPTS_SEED } from "../../Tab/data/promptsSeed";
-import {
-  addPrompt,
-  deletePrompt as deletePromptRecord,
-  listPrompts,
-  seedPromptsIfEmpty,
-  updatePrompt as updatePromptRecord,
-  votePrompt,
-} from "../../Tab/data/promptsStore";
 import { AttachmentRecord, PromptComment, PromptRecord } from "../../Tab/models/prompt";
 import { dedupeTags } from "../../data/taxonomy";
+import { getDataProvider, getDataProviderMode } from "../data/providerFactory";
 
 const MAX_ATTACHMENT_SIZE_BYTES = 25 * 1024 * 1024;
 const DEFAULT_COMMENTS_LIMIT = 20;
@@ -125,14 +117,6 @@ function listPromptAttachments(promptId: string): AttachmentRecord[] {
   return items
     .slice()
     .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
-}
-
-function promptExists(promptId: string): boolean {
-  return listPrompts().some((prompt) => prompt.id === promptId);
-}
-
-function getPromptById(promptId: string): PromptRecord | null {
-  return listPrompts().find((prompt) => prompt.id === promptId) ?? null;
 }
 
 function isPromptComment(item: unknown): item is PromptComment {
@@ -285,15 +269,37 @@ function makeId() {
 
 export function registerPromptsRoutes(ex: any) {
   const router = express.Router();
+  const provider = getDataProvider();
+  const providerMode = getDataProviderMode();
 
   router.use(express.json({ limit: PROMPTS_JSON_LIMIT }));
-  seedPromptsIfEmpty(PROMPTS_SEED);
-
-  router.get("/", (_req, res) => {
-    return res.status(200).json(listPrompts());
+  router.use((_req, res, next) => {
+    res.setHeader("x-data-provider", providerMode);
+    next();
   });
 
-  router.post("/", (req, res) => {
+  function isNotFoundError(error: unknown): boolean {
+    if (!error || typeof error !== "object") return false;
+    const maybe = error as { code?: string; message?: string };
+    return maybe.code === "NOT_FOUND" || (maybe.message || "").toLowerCase().includes("not found");
+  }
+
+  async function promptExists(promptId: string): Promise<boolean> {
+    const prompt = await provider.getPromptById(promptId);
+    return !!prompt;
+  }
+
+  router.get("/", async (_req, res) => {
+    try {
+      const prompts = await provider.getPrompts();
+      return res.status(200).json(prompts);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to list prompts";
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  router.post("/", async (req, res) => {
     const body = (req.body ?? {}) as CreatePromptBody;
 
     const title = toNonEmptyString(body.title);
@@ -336,17 +342,22 @@ export function registerPromptsRoutes(ex: any) {
       updatedAt: now,
     };
 
-    const created = addPrompt(record);
-    return res.status(201).json(created);
+    try {
+      const created = await provider.createPrompt(record);
+      return res.status(201).json(created);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to create prompt";
+      return res.status(500).json({ error: message });
+    }
   });
 
-  router.put("/:id", (req, res) => {
+  router.put("/:id", async (req, res) => {
     const promptId = toNonEmptyString(req.params.id);
     if (!promptId) {
       return res.status(400).json({ error: "Missing prompt id" });
     }
 
-    const current = getPromptById(promptId);
+    const current = await provider.getPromptById(promptId);
     if (!current) {
       return res.status(404).json({ error: "Prompt not found" });
     }
@@ -369,41 +380,53 @@ export function registerPromptsRoutes(ex: any) {
         ? toNonEmptyString(body.coverImageUrl) || undefined
         : current.coverImageUrl;
 
-    const updated = updatePromptRecord({
-      ...current,
-      title,
-      app,
-      team,
-      text: promptText,
-      promptText,
-      coverImageUrl,
-      tags: Array.isArray(body.tags) || typeof body.tags === "string" ? toTags(body.tags) : current.tags,
-      updatedAt: new Date().toISOString(),
-    });
+    try {
+      await provider.updatePrompt(promptId, {
+        title,
+        app,
+        team,
+        text: promptText,
+        promptText,
+        coverImageUrl,
+        tags: Array.isArray(body.tags) || typeof body.tags === "string" ? toTags(body.tags) : current.tags,
+        updatedAt: new Date().toISOString(),
+      });
 
-    if (!updated) {
-      return res.status(404).json({ error: "Prompt not found" });
+      const updated = await provider.getPromptById(promptId);
+      if (!updated) {
+        return res.status(404).json({ error: "Prompt not found" });
+      }
+
+      return res.status(200).json(updated);
+    } catch (error) {
+      if (isNotFoundError(error)) {
+        return res.status(404).json({ error: "Prompt not found" });
+      }
+      const message = error instanceof Error ? error.message : "Failed to update prompt";
+      return res.status(500).json({ error: message });
     }
-
-    return res.status(200).json(updated);
   });
 
-  router.delete("/:id", (req, res) => {
+  router.delete("/:id", async (req, res) => {
     const promptId = toNonEmptyString(req.params.id);
     if (!promptId) {
       return res.status(400).json({ error: "Missing prompt id" });
     }
 
-    const deleted = deletePromptRecord(promptId);
-    if (!deleted) {
-      return res.status(404).json({ error: "Prompt not found" });
+    try {
+      await provider.deletePrompt(promptId);
+      removePromptArtifacts(promptId);
+      return res.status(200).json({ ok: true, id: promptId });
+    } catch (error) {
+      if (isNotFoundError(error)) {
+        return res.status(404).json({ error: "Prompt not found" });
+      }
+      const message = error instanceof Error ? error.message : "Failed to delete prompt";
+      return res.status(500).json({ error: message });
     }
-
-    removePromptArtifacts(promptId);
-    return res.status(200).json({ ok: true, id: promptId });
   });
 
-  router.post("/:id/vote", (req, res) => {
+  router.post("/:id/vote", async (req, res) => {
     const promptId = toNonEmptyString(req.params.id);
     const body = (req.body ?? {}) as { voterUpn?: unknown };
     const voterUpn =
@@ -417,12 +440,42 @@ export function registerPromptsRoutes(ex: any) {
       return res.status(400).json({ error: "Missing voterUpn" });
     }
 
-    const updated = votePrompt(promptId, voterUpn);
-    if (!updated) {
-      return res.status(404).json({ error: "Prompt not found" });
+    try {
+      await provider.upvotePrompt(promptId, voterUpn);
+      const updated = await provider.getPromptById(promptId);
+      if (!updated) {
+        return res.status(404).json({ error: "Prompt not found" });
+      }
+      return res.status(200).json(updated);
+    } catch (error) {
+      if (isNotFoundError(error)) {
+        return res.status(404).json({ error: "Prompt not found" });
+      }
+      const message = error instanceof Error ? error.message : "Failed to update vote";
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  router.post("/:id/usage", async (req, res) => {
+    const promptId = toNonEmptyString(req.params.id);
+    if (!promptId) {
+      return res.status(400).json({ error: "Missing prompt id" });
     }
 
-    return res.status(200).json(updated);
+    try {
+      await provider.incrementUsage(promptId);
+      const updated = await provider.getPromptById(promptId);
+      if (!updated) {
+        return res.status(404).json({ error: "Prompt not found" });
+      }
+      return res.status(200).json(updated);
+    } catch (error) {
+      if (isNotFoundError(error)) {
+        return res.status(404).json({ error: "Prompt not found" });
+      }
+      const message = error instanceof Error ? error.message : "Failed to increment usage";
+      return res.status(500).json({ error: message });
+    }
   });
 
   router.get("/:id/attachments", (req, res) => {
@@ -488,13 +541,13 @@ export function registerPromptsRoutes(ex: any) {
     });
   });
 
-  router.get("/:id/comments", (req, res) => {
+  router.get("/:id/comments", async (req, res) => {
     const promptId = toNonEmptyString(req.params.id);
     if (!promptId) {
       return res.status(400).json({ error: "Missing prompt id" });
     }
 
-    if (!promptExists(promptId)) {
+    if (!(await promptExists(promptId))) {
       return res.status(404).json({ error: "Prompt not found" });
     }
 
@@ -512,13 +565,13 @@ export function registerPromptsRoutes(ex: any) {
     });
   });
 
-  router.post("/:id/comments", (req, res) => {
+  router.post("/:id/comments", async (req, res) => {
     const promptId = toNonEmptyString(req.params.id);
     if (!promptId) {
       return res.status(400).json({ error: "Missing prompt id" });
     }
 
-    if (!promptExists(promptId)) {
+    if (!(await promptExists(promptId))) {
       return res.status(404).json({ error: "Prompt not found" });
     }
 

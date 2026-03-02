@@ -24,7 +24,8 @@ const COVER_IMAGE_TYPES = new Set([
   "image/webp",
   "image/gif",
 ]);
-const MAX_COVER_DATA_URL_BYTES = 90 * 1024;
+// Keep cover images reasonably small for local storage while allowing practical uploads.
+const MAX_COVER_DATA_URL_BYTES = 1024 * 1024;
 const MAX_COVER_DIMENSION_PX = 1280;
 
 type SubmitValues = {
@@ -46,6 +47,7 @@ type Props = {
   onSubmit: () => void;
   mode?: "create" | "edit";
   suggestedTags?: string[];
+  mediaUploadEnabled?: boolean;
 };
 
 const useStyles = makeStyles({
@@ -89,12 +91,14 @@ export default function PromptSubmitDialog(props: Props) {
   const coverInputRef = React.useRef<HTMLInputElement>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [coverImageError, setCoverImageError] = React.useState<string | null>(null);
+  const mediaUploadEnabled = props.mediaUploadEnabled ?? true;
 
   const hasErrors =
     !values.app.trim() ||
     !values.team.trim() ||
     !values.title.trim() ||
-    !values.promptText.trim();
+    !values.promptText.trim() ||
+    values.tags.length === 0;
 
   function setValues(patch: Partial<SubmitValues>) {
     props.onChange({ ...values, ...patch });
@@ -163,9 +167,9 @@ export default function PromptSubmitDialog(props: Props) {
     let targetWidth = Math.max(1, Math.round(sourceWidth * initialScale));
     let targetHeight = Math.max(1, Math.round(sourceHeight * initialScale));
 
-    const qualities = [0.85, 0.75, 0.65, 0.55, 0.45, 0.35];
+    const qualities = [0.85, 0.75, 0.65, 0.55, 0.45, 0.35, 0.25, 0.2];
 
-    for (let pass = 0; pass < 4; pass += 1) {
+    for (let pass = 0; pass < 6; pass += 1) {
       canvas.width = targetWidth;
       canvas.height = targetHeight;
       context.clearRect(0, 0, targetWidth, targetHeight);
@@ -178,8 +182,8 @@ export default function PromptSubmitDialog(props: Props) {
         }
       }
 
-      targetWidth = Math.max(1, Math.round(targetWidth * 0.8));
-      targetHeight = Math.max(1, Math.round(targetHeight * 0.8));
+      targetWidth = Math.max(1, Math.round(targetWidth * 0.75));
+      targetHeight = Math.max(1, Math.round(targetHeight * 0.75));
     }
 
     return canvas.toDataURL("image/webp", 0.3);
@@ -195,6 +199,10 @@ export default function PromptSubmitDialog(props: Props) {
   }
 
   async function onSelectCoverImage(event: React.ChangeEvent<HTMLInputElement>) {
+    if (!mediaUploadEnabled) {
+      event.target.value = "";
+      return;
+    }
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
@@ -227,6 +235,7 @@ export default function PromptSubmitDialog(props: Props) {
   }
 
   function removeCoverImage() {
+    if (!mediaUploadEnabled) return;
     setCoverImageError(null);
     setField("coverImageUrl", "");
   }
@@ -239,6 +248,10 @@ export default function PromptSubmitDialog(props: Props) {
   }
 
   function onSelectAttachments(event: React.ChangeEvent<HTMLInputElement>) {
+    if (!mediaUploadEnabled) {
+      event.target.value = "";
+      return;
+    }
     const files = Array.from(event.target.files ?? []);
     event.target.value = "";
     if (files.length === 0) return;
@@ -246,6 +259,7 @@ export default function PromptSubmitDialog(props: Props) {
   }
 
   function removeAttachmentAt(index: number) {
+    if (!mediaUploadEnabled) return;
     setField(
       "attachments",
       values.attachments.filter((_, current) => current !== index)
@@ -300,13 +314,14 @@ export default function PromptSubmitDialog(props: Props) {
                     accept="image/png,image/jpeg,image/webp,image/gif"
                     className="prompt-submit-cover-input"
                     onChange={onSelectCoverImage}
+                    disabled={!mediaUploadEnabled}
                   />
                   <div className="prompt-submit-cover-actions">
-                    <Button appearance="secondary" onClick={() => coverInputRef.current?.click()}>
+                    <Button appearance="secondary" onClick={() => coverInputRef.current?.click()} disabled={!mediaUploadEnabled}>
                       Choose image
                     </Button>
-                    {values.coverImageUrl && (
-                      <Button appearance="subtle" onClick={removeCoverImage}>
+                    {values.coverImageUrl && mediaUploadEnabled && (
+                      <Button appearance="subtle" onClick={removeCoverImage} disabled={!mediaUploadEnabled}>
                         Remove image
                       </Button>
                     )}
@@ -328,6 +343,11 @@ export default function PromptSubmitDialog(props: Props) {
                       {coverImageError}
                     </Text>
                   )}
+                  {!mediaUploadEnabled && (
+                    <Text size={200} className="prompt-submit-cover-caption">
+                      Images and attachments will be enabled in a later milestone.
+                    </Text>
+                  )}
                 </div>
               </Field>
               <Field label="Title" required>
@@ -340,7 +360,12 @@ export default function PromptSubmitDialog(props: Props) {
                   resize="vertical"
                 />
               </Field>
-              <Field label="Tags">
+              <Field
+                label="Tags"
+                required
+                validationState={values.tags.length > 0 ? "none" : "error"}
+                validationMessage={values.tags.length > 0 ? undefined : "Select at least 1 tag"}
+              >
                 <div className={styles.tagsField}>
                   <Dropdown
                     multiselect
@@ -398,10 +423,16 @@ export default function PromptSubmitDialog(props: Props) {
                     accept="image/*,application/pdf"
                     className="prompt-submit-attachments-input"
                     onChange={onSelectAttachments}
+                    disabled={!mediaUploadEnabled}
                   />
-                  <Button appearance="secondary" onClick={() => fileInputRef.current?.click()}>
+                  <Button appearance="secondary" onClick={() => fileInputRef.current?.click()} disabled={!mediaUploadEnabled}>
                     Add files
                   </Button>
+                  {!mediaUploadEnabled && (
+                    <Text size={200} className="prompt-submit-attachments-empty">
+                      Images and attachments will be enabled in a later milestone.
+                    </Text>
+                  )}
                   {values.attachments.length === 0 ? (
                     <Text size={200} className="prompt-submit-attachments-empty">
                       No attachments selected.
@@ -413,7 +444,7 @@ export default function PromptSubmitDialog(props: Props) {
                           <Text size={200}>
                             {file.name} ({formatBytes(file.size)})
                           </Text>
-                          <Button appearance="subtle" size="small" onClick={() => removeAttachmentAt(index)}>
+                          <Button appearance="subtle" size="small" onClick={() => removeAttachmentAt(index)} disabled={!mediaUploadEnabled}>
                             Remove
                           </Button>
                         </li>

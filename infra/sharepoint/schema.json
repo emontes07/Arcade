@@ -40,7 +40,7 @@
         },
         {
           "name": "UpvoteCount",
-          "xml": "<Field Type=\"Number\" DisplayName=\"Upvote Count\" StaticName=\"UpvoteCount\" Name=\"UpvoteCount\" Min=\"0\" Decimals=\"0\" Group=\"Adoption Arcade\" />"
+          "xml": "<Field Type=\"Number\" DisplayName=\"Upvote Count\" StaticName=\"UpvoteCount\" Name=\"UpvoteCount\" Min=\"0\" Decimals=\"0\" Default=\"0\" Group=\"Adoption Arcade\" />"
         },
         {
           "name": "VotersUpn",
@@ -48,7 +48,11 @@
         },
         {
           "name": "UsageCount",
-          "xml": "<Field Type=\"Number\" DisplayName=\"Usage Count\" StaticName=\"UsageCount\" Name=\"UsageCount\" Min=\"0\" Decimals=\"0\" Group=\"Adoption Arcade\" />"
+          "xml": "<Field Type=\"Number\" DisplayName=\"Usage Count\" StaticName=\"UsageCount\" Name=\"UsageCount\" Min=\"0\" Decimals=\"0\" Default=\"0\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "ArcadeId",
+          "xml": "<Field Type=\"Text\" DisplayName=\"Arcade Id\" StaticName=\"ArcadeId\" Name=\"ArcadeId\" MaxLength=\"255\" Group=\"Adoption Arcade\" />"
         },
         {
           "name": "HeroImageUrl",

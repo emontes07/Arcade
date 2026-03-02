@@ -35,6 +35,32 @@ This template showcases how Microsoft Teams supports the ability to run web-base
 - `npm run check:boundaries`
   - Non-blocking boundary warning check for imports from `src/Tab` into non-Tab `src` code.
 
+## Data Provider Configuration
+
+Prompts API supports provider selection through environment variables:
+
+- `DATA_PROVIDER=local` (default)
+  - Uses local in-memory/localStorage-backed prompt behavior.
+- `DATA_PROVIDER=sharepoint`
+  - Uses SharePoint list-backed prompt persistence through Microsoft Graph (app-only client credentials).
+- `SITE_URL=https://tenant.sharepoint.com/sites/AdoptionArcade`
+  - Required when `DATA_PROVIDER=sharepoint`.
+- `TENANT_ID=<your-entra-tenant-id>`
+  - Required when `DATA_PROVIDER=sharepoint`.
+- `CLIENT_ID=<app-registration-client-id>`
+  - Required when `DATA_PROVIDER=sharepoint`.
+- `CLIENT_SECRET=<app-registration-client-secret>`
+  - Required when `DATA_PROVIDER=sharepoint`.
+
+Optional:
+
+- `SHAREPOINT_PROMPTS_LIST=Prompts`
+  - Override prompts list title (default is `Prompts`).
+
+Notes:
+
+- In SharePoint mode, prompt images and attachments are not persisted yet (next milestone).
+
 ## What's included in the template
 
 | Folder       | Contents                                     |
