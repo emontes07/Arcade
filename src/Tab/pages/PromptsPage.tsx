@@ -207,18 +207,6 @@ export default function PromptsPage() {
   }, []);
 
   React.useEffect(() => {
-    if (dataProviderMode !== "sharepoint") return;
-    setSubmitForm((current) => {
-      if (!current.coverImageUrl && current.attachments.length === 0) return current;
-      return {
-        ...current,
-        coverImageUrl: "",
-        attachments: [],
-      };
-    });
-  }, [dataProviderMode]);
-
-  React.useEffect(() => {
     const timeoutId = window.setTimeout(() => setDebouncedQuery(query), 200);
     return () => window.clearTimeout(timeoutId);
   }, [query]);
@@ -681,9 +669,8 @@ export default function PromptsPage() {
 
   async function submitPrompt() {
     const form = submitForm;
-    const sharePointMode = dataProviderMode === "sharepoint";
-    const sanitizedCoverImageUrl = sharePointMode ? "" : form.coverImageUrl;
-    const pendingAttachments = sharePointMode ? [] : form.attachments;
+    const sanitizedCoverImageUrl = form.coverImageUrl;
+    const pendingAttachments = form.attachments;
     const normalizedTags = normalizePromptTagInputs(form.tags || []);
     if (!form.app.trim() || !form.team.trim() || !form.title.trim() || !form.promptText.trim()) {
       setStatusMessage("Please fill all required fields.");
@@ -728,13 +715,11 @@ export default function PromptsPage() {
         tags: normalizedTags,
         createdByUpn,
         createdByName,
-        ...(sharePointMode
-          ? { coverImageUrl: "" }
-          : isEditMode
-            ? { coverImageUrl: sanitizedCoverImageUrl || "" }
-            : sanitizedCoverImageUrl
-              ? { coverImageUrl: sanitizedCoverImageUrl }
-              : {}),
+        ...(isEditMode
+          ? { coverImageUrl: sanitizedCoverImageUrl || "" }
+          : sanitizedCoverImageUrl
+            ? { coverImageUrl: sanitizedCoverImageUrl }
+            : {}),
       };
       const response = await fetch(
         isEditMode ? `/api/prompts/${encodeURIComponent(editPromptId)}` : "/api/prompts",
@@ -827,10 +812,7 @@ export default function PromptsPage() {
       const existingPrompt = isEditMode
         ? prompts.find((prompt) => prompt.id === savedId || prompt.id === editPromptId)
         : undefined;
-      const shouldIgnoreAttachments =
-        sharePointMode
-        || providerModeFromResponse === "sharepoint"
-        || (providerModeFromResponse === "unknown" && dataProviderMode === "sharepoint");
+      const shouldIgnoreAttachments = false;
       const { uploadedCount, failedCount } =
         savedId && pendingAttachments.length > 0 && !shouldIgnoreAttachments
           ? await uploadPendingAttachments(savedId, pendingAttachments)
@@ -860,10 +842,7 @@ export default function PromptsPage() {
       }
 
       const actionLabel = isEditMode ? "Prompt updated." : "Prompt submitted.";
-      if (shouldIgnoreAttachments && form.attachments.length > 0) {
-        setStatusMessage(`${actionLabel} Images/attachments are not supported yet in SharePoint mode, so files were skipped.`);
-        setStatusIntent("success");
-      } else if (pendingAttachments.length > 0 && failedCount > 0) {
+      if (pendingAttachments.length > 0 && failedCount > 0) {
         setStatusMessage(
           `${actionLabel} Uploaded ${uploadedCount}/${pendingAttachments.length} attachments.`
         );
@@ -958,7 +937,7 @@ export default function PromptsPage() {
         mode={submitMode}
         values={submitForm}
         suggestedTags={suggestedTags}
-        mediaUploadEnabled={dataProviderMode !== "sharepoint"}
+        mediaUploadEnabled={true}
         onOpenChange={(open) => {
           if (!open) {
             closeSubmitDialog();

@@ -25,7 +25,7 @@ const COVER_IMAGE_TYPES = new Set([
   "image/gif",
 ]);
 // Keep cover images reasonably small for local storage while allowing practical uploads.
-const MAX_COVER_DATA_URL_BYTES = 1024 * 1024;
+const MAX_COVER_DATA_URL_BYTES = 8 * 1024 * 1024;
 const MAX_COVER_DIMENSION_PX = 1280;
 
 type SubmitValues = {

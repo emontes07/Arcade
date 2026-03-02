@@ -23,7 +23,7 @@ export async function graphFetch(
   options?: {
     method?: string;
     headers?: Record<string, string>;
-    body?: string;
+    body?: BodyInit | null;
   }
 ): Promise<unknown> {
   const token = await getAccessToken();

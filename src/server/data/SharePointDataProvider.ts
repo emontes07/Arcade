@@ -1,13 +1,25 @@
+import path from "path";
+
 import { dedupeTags } from "../../data/taxonomy";
-import { PromptRecord } from "../../Tab/models/prompt";
+import { AttachmentRecord, PromptRecord } from "../../Tab/models/prompt";
+import { uploadFileToLibrary } from "../sharepoint/fileUpload";
 import { graphFetch, GraphError } from "../sharepoint/graphClient";
-import { getListId, getSiteId } from "../sharepoint/sharepointIds";
+import { getDriveIdForLibrary, getListId, getSiteId } from "../sharepoint/sharepointIds";
 import { IDataProvider, Prompt } from "./IDataProvider";
 
 type SharePointItem = {
   id?: unknown;
   fields?: Record<string, unknown> | null;
 };
+
+type ParsedDataUrl = {
+  mimeType: string;
+  extension: string;
+  buffer: Buffer;
+};
+
+const ATTACHMENTS_LIBRARY_NAME = "Attachments";
+const ATTACHMENT_URLS_FIELD = "AttachmentUrls";
 
 function makeProviderError(message: string, code = "PROVIDER_ERROR"): Error & { code: string } {
   const error = new Error(message) as Error & { code: string };
@@ -45,7 +57,7 @@ function splitDelimited(input: string): string[] {
           .filter(Boolean);
       }
     } catch {
-      // fall through to delimiter split
+      // Fall through to delimiter split.
     }
   }
 
@@ -53,6 +65,45 @@ function splitDelimited(input: string): string[] {
     .split(/[,\n]+/)
     .map((item) => item.trim())
     .filter(Boolean);
+}
+
+function dedupeUrls(urls: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const value of urls) {
+    const url = toText(value);
+    const key = url.toLowerCase();
+    if (!url || seen.has(key)) continue;
+    seen.add(key);
+    result.push(url);
+  }
+  return result;
+}
+
+function parseAttachmentUrls(value: unknown): string[] {
+  const text = toText(value);
+  if (!text) return [];
+
+  if (text.startsWith("[") && text.endsWith("]")) {
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      if (Array.isArray(parsed)) {
+        return dedupeUrls(
+          parsed
+            .map((item) => (typeof item === "string" ? item : ""))
+            .map((item) => item.trim())
+        );
+      }
+    } catch {
+      // Fall through to simple split.
+    }
+  }
+
+  return dedupeUrls(splitDelimited(text));
+}
+
+function serializeAttachmentUrls(urls: string[]): string {
+  return JSON.stringify(dedupeUrls(urls));
 }
 
 function parseTags(value: unknown): string[] {
@@ -91,11 +142,7 @@ function isLikelyInlineBase64(value: string): boolean {
   if (!trimmed) return false;
   if (trimmed.toLowerCase().startsWith("data:image/")) return true;
   if (trimmed.toLowerCase().includes("base64,")) return true;
-  if (
-    trimmed.length > 2048 &&
-    !/^https?:\/\//i.test(trimmed) &&
-    !trimmed.startsWith("/")
-  ) {
+  if (trimmed.length > 2048 && !/^https?:\/\//i.test(trimmed) && !trimmed.startsWith("/")) {
     return /^[A-Za-z0-9+/=\r\n]+$/.test(trimmed);
   }
   return false;
@@ -122,6 +169,83 @@ function asGraphMessage(error: unknown): string {
   return "SharePoint Graph operation failed";
 }
 
+function sanitizeFileName(originalName: string): string {
+  const baseName = path.basename(originalName || "").trim();
+  const cleaned = baseName.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
+  return cleaned || `file-${Date.now()}`;
+}
+
+function inferMimeFromFileName(fileName: string): string {
+  const ext = path.extname(fileName).toLowerCase();
+  if (ext === ".png") return "image/png";
+  if (ext === ".jpg" || ext === ".jpeg") return "image/jpeg";
+  if (ext === ".gif") return "image/gif";
+  if (ext === ".webp") return "image/webp";
+  if (ext === ".pdf") return "application/pdf";
+  return "application/octet-stream";
+}
+
+function inferExtensionFromMime(mimeType: string): string {
+  const normalized = mimeType.toLowerCase();
+  if (normalized === "image/jpeg" || normalized === "image/jpg") return "jpg";
+  if (normalized === "image/png") return "png";
+  if (normalized === "image/gif") return "gif";
+  if (normalized === "image/webp") return "webp";
+  if (normalized === "application/pdf") return "pdf";
+  return "bin";
+}
+
+function parseDataUrl(value: string): ParsedDataUrl | null {
+  const match = value.match(/^data:([^;,]+);base64,(.+)$/i);
+  if (!match) return null;
+  const mimeType = toText(match[1]).toLowerCase();
+  const base64Payload = toText(match[2]);
+  if (!mimeType || !base64Payload) return null;
+
+  try {
+    const buffer = Buffer.from(base64Payload, "base64");
+    if (!buffer.length) return null;
+    return {
+      mimeType,
+      extension: inferExtensionFromMime(mimeType),
+      buffer,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function attachmentFromUrl(
+  promptId: string,
+  url: string,
+  createdByUpn: string,
+  createdByName: string,
+  createdAt: string
+): AttachmentRecord {
+  const safeUrl = toText(url);
+  const nameFromUrl = (() => {
+    try {
+      const parsed = new URL(safeUrl);
+      const last = decodeURIComponent(parsed.pathname.split("/").pop() || "");
+      return last || "attachment";
+    } catch {
+      return sanitizeFileName(safeUrl.split("/").pop() || "attachment");
+    }
+  })();
+
+  return {
+    id: `${promptId}-${nameFromUrl}`.replace(/[^\w.-]+/g, "-"),
+    promptId,
+    fileName: nameFromUrl,
+    contentType: inferMimeFromFileName(nameFromUrl),
+    size: 0,
+    url: safeUrl,
+    uploadedByUpn: createdByUpn || "unknown@unknown",
+    uploadedByName: createdByName || "Unknown",
+    uploadedAt: createdAt || new Date().toISOString(),
+  };
+}
+
 function toPrompt(item: SharePointItem): PromptRecord {
   const fields = (item.fields || {}) as Record<string, unknown>;
   const id = itemIdValue(item);
@@ -138,6 +262,10 @@ function toPrompt(item: SharePointItem): PromptRecord {
   const usage = toInt(fields.UsageCount, 0);
   const votersUpn = parseVoters(fields.VotersUpn);
   const coverImageUrl = toText(fields.HeroImageUrl) || undefined;
+  const attachmentUrls = parseAttachmentUrls(fields[ATTACHMENT_URLS_FIELD]);
+  const attachments = attachmentUrls.map((url) =>
+    attachmentFromUrl(id, url, createdByUpn, createdByName, updatedAt)
+  );
   const author = createdByName || createdByUpn || "Unknown";
 
   return {
@@ -157,7 +285,7 @@ function toPrompt(item: SharePointItem): PromptRecord {
     votedByUpns: votersUpn,
     tags,
     coverImageUrl,
-    attachments: [],
+    attachments,
     createdAt,
     updatedAt,
   };
@@ -202,6 +330,7 @@ export class SharePointDataProvider implements IDataProvider {
   }
 
   private toCreateFields(prompt: Prompt): Record<string, unknown> {
+    const safeCoverImageUrl = sanitizeFieldValue(prompt.coverImageUrl || "");
     return {
       Title: sanitizeFieldValue(prompt.title),
       PromptText: sanitizeFieldValue(prompt.promptText || prompt.text || ""),
@@ -216,8 +345,43 @@ export class SharePointDataProvider implements IDataProvider {
       UsageCount: 0,
       VotersUpn: "",
       ArcadeId: sanitizeFieldValue(prompt.id || ""),
-      HeroImageUrl: "",
+      HeroImageUrl: safeCoverImageUrl,
+      AttachmentUrls: "[]",
     };
+  }
+
+  private async uploadPromptFile(
+    siteId: string,
+    driveId: string,
+    promptId: string,
+    fileName: string,
+    buffer: Buffer
+  ): Promise<string> {
+    return uploadFileToLibrary({
+      siteId,
+      driveId,
+      folderPath: `Prompts/${promptId}`,
+      fileName,
+      buffer,
+    });
+  }
+
+  private async uploadPromptDataUrlAsFile(
+    siteId: string,
+    driveId: string,
+    promptId: string,
+    dataUrl: string,
+    preferredName: string
+  ): Promise<string | null> {
+    const parsed = parseDataUrl(dataUrl);
+    if (!parsed) return null;
+
+    const safeName = sanitizeFileName(preferredName);
+    const extension = path.extname(safeName).slice(1).toLowerCase() || parsed.extension;
+    const stem = extension ? safeName.slice(0, -(extension.length + 1)) : safeName;
+    const finalName = `${stem || "file"}.${extension || parsed.extension}`;
+
+    return this.uploadPromptFile(siteId, driveId, promptId, finalName, parsed.buffer);
   }
 
   async getPrompts(): Promise<Prompt[]> {
@@ -226,7 +390,7 @@ export class SharePointDataProvider implements IDataProvider {
       const payload = (await graphFetch(
         `/sites/${siteId}/lists/${listId}/items?$expand=fields&$top=200`
       )) as { value?: SharePointItem[] } | null;
-      const items = Array.isArray(payload?.value) ? payload!.value : [];
+      const items = Array.isArray(payload?.value) ? payload.value : [];
       return items
         .map((item) => toPrompt(item))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.updatedAt.localeCompare(a.updatedAt));
@@ -242,13 +406,13 @@ export class SharePointDataProvider implements IDataProvider {
 
   async createPrompt(prompt: Prompt): Promise<Prompt> {
     const { siteId, listId } = await this.getGraphContext();
+    const now = new Date().toISOString();
     const normalized: Prompt = {
       ...prompt,
-      createdAt: prompt.createdAt || new Date().toISOString(),
-      updatedAt: prompt.updatedAt || prompt.createdAt || new Date().toISOString(),
+      createdAt: prompt.createdAt || now,
+      updatedAt: prompt.updatedAt || prompt.createdAt || now,
       tags: Array.isArray(prompt.tags) ? prompt.tags : [],
-      coverImageUrl: undefined,
-      attachments: [],
+      attachments: Array.isArray(prompt.attachments) ? prompt.attachments : [],
     };
 
     try {
@@ -261,6 +425,49 @@ export class SharePointDataProvider implements IDataProvider {
       if (!createdId) {
         throw makeProviderError("SharePoint create response missing item id");
       }
+
+      let nextHeroImageUrl = sanitizeFieldValue(normalized.coverImageUrl || "");
+      if (toText(normalized.coverImageUrl).toLowerCase().startsWith("data:image/")) {
+        const driveId = await getDriveIdForLibrary(ATTACHMENTS_LIBRARY_NAME);
+        const uploadedHeroUrl = await this.uploadPromptDataUrlAsFile(
+          siteId,
+          driveId,
+          createdId,
+          normalized.coverImageUrl || "",
+          "hero-image"
+        );
+        nextHeroImageUrl = uploadedHeroUrl || "";
+      }
+
+      const attachmentUrls: string[] = [];
+      for (const attachment of normalized.attachments || []) {
+        const inlineUrl = toText(attachment.url);
+        if (!inlineUrl.toLowerCase().startsWith("data:")) continue;
+        const driveId = await getDriveIdForLibrary(ATTACHMENTS_LIBRARY_NAME);
+        const uploadedUrl = await this.uploadPromptDataUrlAsFile(
+          siteId,
+          driveId,
+          createdId,
+          inlineUrl,
+          attachment.fileName || "attachment"
+        );
+        if (uploadedUrl) {
+          attachmentUrls.push(uploadedUrl);
+        }
+      }
+
+      const patchFields: Record<string, unknown> = {
+        UpdatedAt: new Date().toISOString(),
+        HeroImageUrl: nextHeroImageUrl,
+      };
+      if (attachmentUrls.length > 0) {
+        patchFields[ATTACHMENT_URLS_FIELD] = serializeAttachmentUrls(attachmentUrls);
+      }
+
+      await graphFetch(`/sites/${siteId}/lists/${listId}/items/${encodeURIComponent(createdId)}/fields`, {
+        method: "PATCH",
+        body: JSON.stringify(patchFields),
+      });
 
       const reloaded = await this.getItemByIdOrNull(createdId);
       if (!reloaded) {
@@ -284,8 +491,7 @@ export class SharePointDataProvider implements IDataProvider {
       promptText: patch.promptText ?? patch.text ?? current.promptText ?? current.text,
       tags: Array.isArray(patch.tags) ? patch.tags : current.tags,
       updatedAt: patch.updatedAt || new Date().toISOString(),
-      coverImageUrl: undefined,
-      attachments: [],
+      attachments: Array.isArray(current.attachments) ? current.attachments : [],
     };
 
     const fieldsPatch: Record<string, unknown> = {
@@ -303,6 +509,23 @@ export class SharePointDataProvider implements IDataProvider {
 
     const { siteId, listId } = await this.getGraphContext();
     try {
+      if (typeof patch.coverImageUrl === "string") {
+        const coverImageUrl = toText(patch.coverImageUrl);
+        if (coverImageUrl.toLowerCase().startsWith("data:image/")) {
+          const driveId = await getDriveIdForLibrary(ATTACHMENTS_LIBRARY_NAME);
+          const uploadedHeroUrl = await this.uploadPromptDataUrlAsFile(
+            siteId,
+            driveId,
+            id,
+            coverImageUrl,
+            "hero-image"
+          );
+          fieldsPatch.HeroImageUrl = uploadedHeroUrl || "";
+        } else {
+          fieldsPatch.HeroImageUrl = sanitizeFieldValue(coverImageUrl);
+        }
+      }
+
       await graphFetch(`/sites/${siteId}/lists/${listId}/items/${encodeURIComponent(id)}/fields`, {
         method: "PATCH",
         body: JSON.stringify(fieldsPatch),
@@ -380,4 +603,3 @@ export class SharePointDataProvider implements IDataProvider {
     }
   }
 }
-

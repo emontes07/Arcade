@@ -57,6 +57,10 @@
         {
           "name": "HeroImageUrl",
           "xml": "<Field Type=\"Text\" DisplayName=\"Hero Image URL\" StaticName=\"HeroImageUrl\" Name=\"HeroImageUrl\" MaxLength=\"1024\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "AttachmentUrls",
+          "xml": "<Field Type=\"Note\" DisplayName=\"Attachment URLs\" StaticName=\"AttachmentUrls\" Name=\"AttachmentUrls\" NumLines=\"8\" RichText=\"FALSE\" Group=\"Adoption Arcade\" />"
         }
       ]
     },

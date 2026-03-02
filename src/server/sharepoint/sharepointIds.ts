@@ -2,6 +2,7 @@ import { graphFetch } from "./graphClient";
 
 let cachedSiteId: string | null = null;
 const listIdCache = new Map<string, string>();
+const driveIdCache = new Map<string, string>();
 
 function requiredSiteUrl(): URL {
   const value = (process.env.SITE_URL || "").trim();
@@ -65,3 +66,23 @@ export async function getListId(listName: string): Promise<string> {
   return id;
 }
 
+export async function getDriveIdForLibrary(libraryName: string): Promise<string> {
+  const key = libraryName.trim().toLowerCase();
+  if (!key) throw new Error("Library name is required");
+  if (driveIdCache.has(key)) return driveIdCache.get(key)!;
+
+  const siteId = await getSiteId();
+  const payload = (await graphFetch(
+    `/sites/${siteId}/drives?$select=id,name&$top=200`
+  )) as { value?: Array<{ id?: unknown; name?: unknown }> } | null;
+
+  const drives = Array.isArray(payload?.value) ? payload.value : [];
+  const drive = drives.find((item) => toText(item.name).toLowerCase() === key);
+  const id = toText(drive?.id);
+  if (!id) {
+    throw new Error(`Could not find SharePoint library "${libraryName}" in site ${siteId}`);
+  }
+
+  driveIdCache.set(key, id);
+  return id;
+}

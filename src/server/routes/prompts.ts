@@ -6,12 +6,17 @@ import path from "path";
 import { AttachmentRecord, PromptComment, PromptRecord } from "../../Tab/models/prompt";
 import { dedupeTags } from "../../data/taxonomy";
 import { getDataProvider, getDataProviderMode } from "../data/providerFactory";
+import { uploadFileToLibrary } from "../sharepoint/fileUpload";
+import { GraphError, graphFetch } from "../sharepoint/graphClient";
+import { getDriveIdForLibrary, getListId, getSiteId } from "../sharepoint/sharepointIds";
 
 const MAX_ATTACHMENT_SIZE_BYTES = 25 * 1024 * 1024;
 const DEFAULT_COMMENTS_LIMIT = 20;
 const MAX_COMMENTS_LIMIT = 100;
 const ALLOWED_ATTACHMENT_TYPES = new Set(["application/pdf"]);
 const PROMPTS_JSON_LIMIT = "150mb";
+const SHAREPOINT_ATTACHMENTS_LIBRARY = "Attachments";
+const SHAREPOINT_ATTACHMENT_URLS_FIELD = "AttachmentUrls";
 const uploadsDir = path.join(process.cwd(), "dist", "uploads");
 const attachmentsIndexPath = path.join(uploadsDir, "attachments.json");
 const commentsIndexPath = path.join(uploadsDir, "comments.json");
@@ -33,7 +38,19 @@ function isSupportedAttachmentType(contentType: string): boolean {
   return contentType.startsWith("image/") || ALLOWED_ATTACHMENT_TYPES.has(contentType.toLowerCase());
 }
 
-const upload = multer({
+const uploadLimits = {
+  fileSize: MAX_ATTACHMENT_SIZE_BYTES,
+};
+
+const uploadFilter: multer.Options["fileFilter"] = (_req, file, cb) => {
+  if (!isSupportedAttachmentType(file.mimetype || "")) {
+    cb(new Error("Only image and PDF attachments are allowed."));
+    return;
+  }
+  cb(null, true);
+};
+
+const uploadLocal = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => {
       ensureUploadsDir();
@@ -47,16 +64,14 @@ const upload = multer({
       cb(null, `${stem}-${unique}${ext}`);
     },
   }),
-  limits: {
-    fileSize: MAX_ATTACHMENT_SIZE_BYTES,
-  },
-  fileFilter: (_req, file, cb) => {
-    if (!isSupportedAttachmentType(file.mimetype || "")) {
-      cb(new Error("Only image and PDF attachments are allowed."));
-      return;
-    }
-    cb(null, true);
-  },
+  limits: uploadLimits,
+  fileFilter: uploadFilter,
+});
+
+const uploadSharePoint = multer({
+  storage: multer.memoryStorage(),
+  limits: uploadLimits,
+  fileFilter: uploadFilter,
 });
 
 function isAttachmentRecord(item: unknown): item is AttachmentRecord {
@@ -117,6 +132,99 @@ function listPromptAttachments(promptId: string): AttachmentRecord[] {
   return items
     .slice()
     .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+}
+
+function splitDelimited(input: string): string[] {
+  const trimmed = input.trim();
+  if (!trimmed) return [];
+
+  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (Array.isArray(parsed)) {
+        return parsed
+          .map((item) => String(item ?? "").trim())
+          .filter(Boolean);
+      }
+    } catch {
+      // Fall through to delimiter split.
+    }
+  }
+
+  return trimmed
+    .split(/[,\n]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function dedupeUrlList(urls: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const value of urls) {
+    const url = value.trim();
+    const key = url.toLowerCase();
+    if (!url || seen.has(key)) continue;
+    seen.add(key);
+    result.push(url);
+  }
+  return result;
+}
+
+function parseSharePointAttachmentUrls(value: unknown): string[] {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text) return [];
+  return dedupeUrlList(splitDelimited(text));
+}
+
+function serializeSharePointAttachmentUrls(urls: string[]): string {
+  return JSON.stringify(dedupeUrlList(urls));
+}
+
+function inferContentTypeFromFileName(fileName: string): string {
+  const ext = path.extname(fileName || "").toLowerCase();
+  if (ext === ".png") return "image/png";
+  if (ext === ".jpg" || ext === ".jpeg") return "image/jpeg";
+  if (ext === ".gif") return "image/gif";
+  if (ext === ".webp") return "image/webp";
+  if (ext === ".pdf") return "application/pdf";
+  return "application/octet-stream";
+}
+
+function fileNameFromUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return decodeURIComponent(parsed.pathname.split("/").pop() || "attachment");
+  } catch {
+    return normalizeFileName(url.split("/").pop() || "attachment");
+  }
+}
+
+function toSharePointAttachmentRecord(
+  promptId: string,
+  url: string,
+  uploadedByUpn: string,
+  uploadedByName: string,
+  uploadedAt: string,
+  size = 0
+): AttachmentRecord {
+  const fileName = fileNameFromUrl(url);
+  return {
+    id: makeId(),
+    promptId,
+    fileName,
+    contentType: inferContentTypeFromFileName(fileName),
+    size,
+    url,
+    uploadedByUpn,
+    uploadedByName,
+    uploadedAt,
+  };
+}
+
+function isGraphNotFound(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const graphError = error as GraphError;
+  return graphError.status === 404;
 }
 
 function isPromptComment(item: unknown): item is PromptComment {
@@ -271,6 +379,7 @@ export function registerPromptsRoutes(ex: any) {
   const router = express.Router();
   const provider = getDataProvider();
   const providerMode = getDataProviderMode();
+  const sharePointListTitle = (process.env.SHAREPOINT_PROMPTS_LIST || "Prompts").trim() || "Prompts";
 
   router.use(express.json({ limit: PROMPTS_JSON_LIMIT }));
   router.use((_req, res, next) => {
@@ -287,6 +396,89 @@ export function registerPromptsRoutes(ex: any) {
   async function promptExists(promptId: string): Promise<boolean> {
     const prompt = await provider.getPromptById(promptId);
     return !!prompt;
+  }
+
+  async function getSharePointPromptItem(promptId: string): Promise<{ fields: Record<string, unknown> }> {
+    const siteId = await getSiteId();
+    const listId = await getListId(sharePointListTitle);
+    const payload = (await graphFetch(
+      `/sites/${siteId}/lists/${listId}/items/${encodeURIComponent(promptId)}?$expand=fields`
+    )) as { fields?: Record<string, unknown> | null } | null;
+    const fields = payload?.fields;
+    if (!fields || typeof fields !== "object") {
+      throw new Error("Prompt fields are missing from SharePoint response");
+    }
+    return { fields };
+  }
+
+  async function listSharePointPromptAttachments(promptId: string): Promise<AttachmentRecord[]> {
+    const prompt = await provider.getPromptById(promptId);
+    if (!prompt) {
+      const error = new Error("Prompt not found") as Error & { code: string };
+      error.code = "NOT_FOUND";
+      throw error;
+    }
+
+    if (Array.isArray(prompt.attachments) && prompt.attachments.length > 0) {
+      return prompt.attachments
+        .slice()
+        .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt));
+    }
+
+    const uploadedByUpn = (prompt.createdByUpn || "").trim() || "unknown@unknown";
+    const uploadedByName = (prompt.createdByName || "").trim() || "Unknown";
+    const uploadedAt = prompt.updatedAt || prompt.createdAt || new Date().toISOString();
+
+    // Fallback to raw SharePoint field if prompt payload doesn't include attachments.
+    const item = await getSharePointPromptItem(promptId);
+    return parseSharePointAttachmentUrls(item.fields[SHAREPOINT_ATTACHMENT_URLS_FIELD]).map((url) =>
+      toSharePointAttachmentRecord(promptId, url, uploadedByUpn, uploadedByName, uploadedAt)
+    );
+  }
+
+  async function uploadSharePointPromptAttachment(
+    promptId: string,
+    file: Express.Multer.File,
+    uploadedByUpn: string,
+    uploadedByName: string
+  ): Promise<AttachmentRecord> {
+    const siteId = await getSiteId();
+    const listId = await getListId(sharePointListTitle);
+    const driveId = await getDriveIdForLibrary(SHAREPOINT_ATTACHMENTS_LIBRARY);
+    const uploadedAt = new Date().toISOString();
+    const safeName = normalizeFileName(file.originalname || "attachment");
+
+    const uploadedUrl = await uploadFileToLibrary({
+      siteId,
+      driveId,
+      folderPath: `Prompts/${promptId}`,
+      fileName: safeName,
+      buffer: file.buffer,
+    });
+
+    const item = await getSharePointPromptItem(promptId);
+    const currentUrls = parseSharePointAttachmentUrls(item.fields[SHAREPOINT_ATTACHMENT_URLS_FIELD]);
+    const nextUrls = dedupeUrlList([...currentUrls, uploadedUrl]);
+
+    await graphFetch(`/sites/${siteId}/lists/${listId}/items/${encodeURIComponent(promptId)}/fields`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        [SHAREPOINT_ATTACHMENT_URLS_FIELD]: serializeSharePointAttachmentUrls(nextUrls),
+        UpdatedAt: uploadedAt,
+      }),
+    });
+
+    return {
+      id: makeId(),
+      promptId,
+      fileName: safeName,
+      contentType: file.mimetype || "application/octet-stream",
+      size: file.size,
+      url: uploadedUrl,
+      uploadedByUpn,
+      uploadedByName,
+      uploadedAt,
+    };
   }
 
   router.get("/", async (_req, res) => {
@@ -478,22 +670,36 @@ export function registerPromptsRoutes(ex: any) {
     }
   });
 
-  router.get("/:id/attachments", (req, res) => {
+  router.get("/:id/attachments", async (req, res) => {
     const promptId = toNonEmptyString(req.params.id);
     if (!promptId) {
       return res.status(400).json({ error: "Missing prompt id" });
+    }
+
+    if (providerMode === "sharepoint") {
+      try {
+        const attachments = await listSharePointPromptAttachments(promptId);
+        return res.status(200).json(attachments);
+      } catch (error) {
+        if (isNotFoundError(error) || isGraphNotFound(error)) {
+          return res.status(404).json({ error: "Prompt not found" });
+        }
+        const message = error instanceof Error ? error.message : "Could not load attachments.";
+        return res.status(500).json({ error: message });
+      }
     }
 
     return res.status(200).json(listPromptAttachments(promptId));
   });
 
-  router.post("/:id/attachments", (req, res) => {
+  router.post("/:id/attachments", async (req, res) => {
     const promptId = toNonEmptyString(req.params.id);
     if (!promptId) {
       return res.status(400).json({ error: "Missing prompt id" });
     }
 
-    return upload.single("file")(req, res, (error) => {
+    const middleware = providerMode === "sharepoint" ? uploadSharePoint.single("file") : uploadLocal.single("file");
+    return middleware(req, res, async (error) => {
       if (error instanceof multer.MulterError) {
         if (error.code === "LIMIT_FILE_SIZE") {
           return res.status(413).json({ error: "File exceeds 25MB limit" });
@@ -520,6 +726,35 @@ export function registerPromptsRoutes(ex: any) {
         toNonEmptyString((req.body as { uploadedByName?: unknown })?.uploadedByName) || "Unknown";
 
       const uploadedAt = new Date().toISOString();
+      if (providerMode === "sharepoint") {
+        try {
+          if (!(await promptExists(promptId))) {
+            return res.status(404).json({ error: "Prompt not found" });
+          }
+          const memoryFile = file.buffer ? file : { ...file, buffer: Buffer.alloc(0) };
+          if (!memoryFile.buffer || memoryFile.buffer.length === 0) {
+            return res.status(400).json({ error: "Missing file content" });
+          }
+
+          const attachment = await uploadSharePointPromptAttachment(
+            promptId,
+            memoryFile,
+            uploadedByUpn,
+            uploadedByName
+          );
+          return res.status(201).json(attachment);
+        } catch (uploadError) {
+          if (isNotFoundError(uploadError) || isGraphNotFound(uploadError)) {
+            return res.status(404).json({ error: "Prompt not found" });
+          }
+          const message =
+            uploadError instanceof Error && uploadError.message
+              ? uploadError.message
+              : "Upload failed";
+          return res.status(500).json({ error: message });
+        }
+      }
+
       const attachment: AttachmentRecord = {
         id: makeId(),
         promptId,
