@@ -707,6 +707,7 @@ export default function PromptsPage() {
 
     try {
       const editPromptId = editingPromptId || "";
+      const coverImageIncluded = !!sanitizedCoverImageUrl;
       const requestBody = {
         title: form.title.trim(),
         promptText: form.promptText.trim(),
@@ -715,6 +716,7 @@ export default function PromptsPage() {
         tags: normalizedTags,
         createdByUpn,
         createdByName,
+        coverImageIncluded,
         ...(isEditMode
           ? { coverImageUrl: sanitizedCoverImageUrl || "" }
           : sanitizedCoverImageUrl

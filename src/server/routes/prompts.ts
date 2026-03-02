@@ -324,6 +324,7 @@ type CreatePromptBody = {
   app?: unknown;
   team?: unknown;
   coverImageUrl?: unknown;
+  coverImageIncluded?: unknown;
   description?: unknown;
   tags?: unknown;
   createdByUpn?: unknown;
@@ -391,6 +392,32 @@ export function registerPromptsRoutes(ex: any) {
     if (!error || typeof error !== "object") return false;
     const maybe = error as { code?: string; message?: string };
     return maybe.code === "NOT_FOUND" || (maybe.message || "").toLowerCase().includes("not found");
+  }
+
+  function getGraphErrorDetails(error: unknown):
+    | {
+      status?: number;
+      path?: string;
+      code?: string;
+      message?: string;
+    }
+    | undefined {
+    if (!error || typeof error !== "object") return undefined;
+    const graphError = error as GraphError;
+    if (
+      typeof graphError.status !== "number"
+      && typeof graphError.path !== "string"
+      && typeof graphError.graphCode !== "string"
+      && typeof graphError.graphMessage !== "string"
+    ) {
+      return undefined;
+    }
+    return {
+      status: typeof graphError.status === "number" ? graphError.status : undefined,
+      path: typeof graphError.path === "string" ? graphError.path : undefined,
+      code: typeof graphError.graphCode === "string" ? graphError.graphCode : undefined,
+      message: typeof graphError.graphMessage === "string" ? graphError.graphMessage : undefined,
+    };
   }
 
   async function promptExists(promptId: string): Promise<boolean> {
@@ -487,7 +514,8 @@ export function registerPromptsRoutes(ex: any) {
       return res.status(200).json(prompts);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to list prompts";
-      return res.status(500).json({ error: message });
+      const details = getGraphErrorDetails(error);
+      return res.status(500).json(details ? { error: message, details } : { error: message });
     }
   });
 
@@ -502,6 +530,10 @@ export function registerPromptsRoutes(ex: any) {
     const app = toNonEmptyString(body.app);
     const team = toNonEmptyString(body.team);
     const coverImageUrl = toNonEmptyString(body.coverImageUrl) || undefined;
+    const coverImageIncluded =
+      typeof body.coverImageIncluded === "boolean"
+        ? body.coverImageIncluded
+        : !!coverImageUrl;
 
     if (!title || !promptText || !createdByUpn || !createdByName || !app || !team) {
       return res.status(400).json({
@@ -518,7 +550,7 @@ export function registerPromptsRoutes(ex: any) {
       team,
       text: promptText,
       promptText,
-      coverImageUrl,
+      coverImageUrl: coverImageIncluded ? coverImageUrl : undefined,
       description: toNonEmptyString(body.description) || undefined,
       author,
       createdByUpn,
@@ -539,7 +571,8 @@ export function registerPromptsRoutes(ex: any) {
       return res.status(201).json(created);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to create prompt";
-      return res.status(500).json({ error: message });
+      const details = getGraphErrorDetails(error);
+      return res.status(500).json(details ? { error: message, details } : { error: message });
     }
   });
 
@@ -595,7 +628,8 @@ export function registerPromptsRoutes(ex: any) {
         return res.status(404).json({ error: "Prompt not found" });
       }
       const message = error instanceof Error ? error.message : "Failed to update prompt";
-      return res.status(500).json({ error: message });
+      const details = getGraphErrorDetails(error);
+      return res.status(500).json(details ? { error: message, details } : { error: message });
     }
   });
 
@@ -614,7 +648,8 @@ export function registerPromptsRoutes(ex: any) {
         return res.status(404).json({ error: "Prompt not found" });
       }
       const message = error instanceof Error ? error.message : "Failed to delete prompt";
-      return res.status(500).json({ error: message });
+      const details = getGraphErrorDetails(error);
+      return res.status(500).json(details ? { error: message, details } : { error: message });
     }
   });
 
@@ -644,7 +679,8 @@ export function registerPromptsRoutes(ex: any) {
         return res.status(404).json({ error: "Prompt not found" });
       }
       const message = error instanceof Error ? error.message : "Failed to update vote";
-      return res.status(500).json({ error: message });
+      const details = getGraphErrorDetails(error);
+      return res.status(500).json(details ? { error: message, details } : { error: message });
     }
   });
 
@@ -666,7 +702,8 @@ export function registerPromptsRoutes(ex: any) {
         return res.status(404).json({ error: "Prompt not found" });
       }
       const message = error instanceof Error ? error.message : "Failed to increment usage";
-      return res.status(500).json({ error: message });
+      const details = getGraphErrorDetails(error);
+      return res.status(500).json(details ? { error: message, details } : { error: message });
     }
   });
 
@@ -685,7 +722,8 @@ export function registerPromptsRoutes(ex: any) {
           return res.status(404).json({ error: "Prompt not found" });
         }
         const message = error instanceof Error ? error.message : "Could not load attachments.";
-        return res.status(500).json({ error: message });
+        const details = getGraphErrorDetails(error);
+        return res.status(500).json(details ? { error: message, details } : { error: message });
       }
     }
 
@@ -751,7 +789,8 @@ export function registerPromptsRoutes(ex: any) {
             uploadError instanceof Error && uploadError.message
               ? uploadError.message
               : "Upload failed";
-          return res.status(500).json({ error: message });
+          const details = getGraphErrorDetails(uploadError);
+          return res.status(500).json(details ? { error: message, details } : { error: message });
         }
       }
 

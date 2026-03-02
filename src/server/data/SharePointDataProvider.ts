@@ -407,12 +407,19 @@ export class SharePointDataProvider implements IDataProvider {
   async createPrompt(prompt: Prompt): Promise<Prompt> {
     const { siteId, listId } = await this.getGraphContext();
     const now = new Date().toISOString();
+    const explicitHeroFlag = (prompt as Prompt & { coverImageIncluded?: unknown }).coverImageIncluded;
+    const coverImageIncluded =
+      typeof explicitHeroFlag === "boolean"
+        ? explicitHeroFlag
+        : !!toText(prompt.coverImageUrl);
+    const normalizedAttachments = Array.isArray(prompt.attachments) ? prompt.attachments : [];
     const normalized: Prompt = {
       ...prompt,
       createdAt: prompt.createdAt || now,
       updatedAt: prompt.updatedAt || prompt.createdAt || now,
       tags: Array.isArray(prompt.tags) ? prompt.tags : [],
-      attachments: Array.isArray(prompt.attachments) ? prompt.attachments : [],
+      coverImageUrl: coverImageIncluded ? prompt.coverImageUrl : "",
+      attachments: normalizedAttachments,
     };
 
     try {
@@ -426,9 +433,14 @@ export class SharePointDataProvider implements IDataProvider {
         throw makeProviderError("SharePoint create response missing item id");
       }
 
+      const driveId =
+        toText(normalized.coverImageUrl).toLowerCase().startsWith("data:image/")
+        || normalizedAttachments.length > 0
+          ? await getDriveIdForLibrary(ATTACHMENTS_LIBRARY_NAME)
+          : "";
+
       let nextHeroImageUrl = sanitizeFieldValue(normalized.coverImageUrl || "");
-      if (toText(normalized.coverImageUrl).toLowerCase().startsWith("data:image/")) {
-        const driveId = await getDriveIdForLibrary(ATTACHMENTS_LIBRARY_NAME);
+      if (coverImageIncluded && driveId && toText(normalized.coverImageUrl).toLowerCase().startsWith("data:image/")) {
         const uploadedHeroUrl = await this.uploadPromptDataUrlAsFile(
           siteId,
           driveId,
@@ -440,10 +452,10 @@ export class SharePointDataProvider implements IDataProvider {
       }
 
       const attachmentUrls: string[] = [];
-      for (const attachment of normalized.attachments || []) {
+      for (const attachment of normalizedAttachments) {
         const inlineUrl = toText(attachment.url);
         if (!inlineUrl.toLowerCase().startsWith("data:")) continue;
-        const driveId = await getDriveIdForLibrary(ATTACHMENTS_LIBRARY_NAME);
+        if (!driveId) continue;
         const uploadedUrl = await this.uploadPromptDataUrlAsFile(
           siteId,
           driveId,

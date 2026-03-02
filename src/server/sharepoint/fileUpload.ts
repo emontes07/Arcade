@@ -1,5 +1,6 @@
 import path from "path";
 
+import { graphUploadAuto } from "./graphUpload";
 import { GraphError, graphFetch } from "./graphClient";
 
 type UploadFileArgs = {
@@ -28,14 +29,14 @@ function cleanPathSegments(value: string): string[] {
     .split("/")
     .map((segment) => segment.trim())
     .filter(Boolean)
-    .map((segment) => segment.replace(/[\\/:*?"<>|]/g, "-"))
+    .map((segment) => segment.replace(/[\\/:*?"<>|#+%?]+/g, "-"))
     .map((segment) => segment.replace(/\.+/g, "."))
     .filter(Boolean);
 }
 
 function normalizeFileName(originalName: string): string {
   const baseName = path.basename(originalName || "").trim();
-  const cleaned = baseName.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
+  const cleaned = baseName.replace(/[\\/:*?"<>|#+%?]+/g, "-").replace(/\s+/g, " ").trim();
   return cleaned || `file-${Date.now()}`;
 }
 
@@ -54,9 +55,7 @@ async function ensureFolder(siteId: string, driveId: string, folderPath: string)
     const encodedNextPath = encodePathSegments(nextPath);
 
     try {
-      await graphFetch(
-        `/sites/${siteId}/drives/${driveId}/root:/${encodedNextPath}?$select=id,name`
-      );
+      await graphFetch(`/sites/${siteId}/drives/${driveId}/root:/${encodedNextPath}?$select=id,name`);
       currentPath = nextPath;
       continue;
     } catch (error) {
@@ -96,20 +95,15 @@ export async function uploadFileToLibrary(args: UploadFileArgs): Promise<string>
   }
 
   await ensureFolder(args.siteId, args.driveId, folderPath);
+  const uploaded = await graphUploadAuto({
+    siteId: args.siteId,
+    driveId: args.driveId,
+    path: folderPath,
+    fileName,
+    buffer,
+  });
 
-  const encodedFilePath = encodePathSegments(`${folderPath}/${fileName}`);
-  const payload = (await graphFetch(
-    `/sites/${args.siteId}/drives/${args.driveId}/root:/${encodedFilePath}:/content`,
-    {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/octet-stream",
-      },
-      body: new Uint8Array(buffer),
-    }
-  )) as { webUrl?: unknown } | null;
-
-  const webUrl = toText(payload?.webUrl);
+  const webUrl = toText(uploaded.webUrl);
   if (!webUrl) {
     throw new Error("SharePoint upload succeeded but response is missing webUrl");
   }
