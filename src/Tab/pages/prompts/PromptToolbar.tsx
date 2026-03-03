@@ -92,7 +92,7 @@ export default function PromptToolbar(props: Props) {
       </Dropdown>
 
       <div className="prompt-toolbar-actions">
-        <Button appearance="subtle" onClick={props.onClear}>
+        <Button appearance="secondary" onClick={props.onClear}>
           Clear
         </Button>
         <Button appearance="primary" onClick={props.onSubmitOpen}>

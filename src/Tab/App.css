@@ -318,36 +318,54 @@ body[data-app-theme="dark"] .usecase-desc {
 
 .prompt-toolbar {
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) repeat(4, minmax(120px, 170px)) auto;
+  grid-template-columns: 2fr 1fr 1fr 1fr 1fr;
   gap: 10px;
   align-items: end;
+  width: 100%;
+  max-width: 100%;
 }
 
 .prompt-toolbar > * {
   min-width: 0;
+  max-width: 100%;
 }
 
 .prompt-toolbar-search {
   min-width: 0;
   width: 100%;
+  max-width: 100%;
 }
 
 .prompt-toolbar-select {
   min-width: 0;
   width: 100%;
+  max-width: 100%;
+}
+
+.prompt-toolbar-select button,
+.prompt-toolbar-search input {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
 }
 
 .prompt-toolbar-actions {
+  grid-column: 1 / -1;
+  grid-row: 2;
   display: flex;
-  gap: 8px;
-  justify-content: flex-end;
+  gap: 10px;
+  justify-content: flex-start;
   align-items: center;
-  min-width: max-content;
-  white-space: nowrap;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .prompt-toolbar-actions .fui-Button {
   flex: 0 0 auto;
+}
+
+.prompt-toolbar-actions .fui-Button--primary {
+  min-width: 170px;
 }
 
 .prompt-results-meta {
@@ -741,8 +759,8 @@ body[data-app-theme="dark"] .usecase-desc {
   }
 
   .prompt-toolbar-actions {
-    grid-column: 2 / -1;
-    justify-content: flex-end;
+    grid-column: 1 / -1;
+    grid-row: auto;
   }
 }
 
@@ -753,6 +771,7 @@ body[data-app-theme="dark"] .usecase-desc {
 
   .prompt-toolbar-actions {
     grid-column: 1 / -1;
+    grid-row: auto;
     justify-content: flex-start;
   }
 
@@ -776,7 +795,10 @@ body[data-app-theme="dark"] .usecase-desc {
     min-width: 0;
     width: 100%;
     justify-content: flex-start;
-    flex-wrap: wrap;
+  }
+
+  .prompt-toolbar-actions .fui-Button--primary {
+    min-width: 0;
   }
 }
 
