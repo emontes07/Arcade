@@ -30,6 +30,7 @@ import PromptEmptyState from "./prompts/PromptEmptyState";
 import { normalizeLabel, normalizeTag, normalizeTags } from "../../data/taxonomy";
 
 const PREFERENCES_KEY = "adoptionArcade.prompts.filters.v1";
+const SHAREPOINT_BOOKMARKS_KEY_PREFIX = "adoptionArcade.prompts.bookmarks.sharepoint.v1";
 const ALL_APP_FILTER = "all";
 const ALL_AGENT_FILTER = "all";
 const OFFICIAL_FILTER_ALL = "all";
@@ -229,6 +230,62 @@ function isNumericPromptId(value: string): boolean {
   return /^\d+$/.test((value || "").trim());
 }
 
+function getSharePointBookmarksKey(upn: string): string {
+  const normalizedUpn = normalize(upn) || "unknown";
+  return `${SHAREPOINT_BOOKMARKS_KEY_PREFIX}.${normalizedUpn}`;
+}
+
+function readSharePointBookmarkedPromptIds(upn: string): Set<string> {
+  if (!upn.trim()) return new Set<string>();
+  try {
+    const raw = localStorage.getItem(getSharePointBookmarksKey(upn));
+    if (!raw) return new Set<string>();
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return new Set<string>();
+    return new Set(
+      parsed
+        .map((item) => (typeof item === "string" ? item.trim() : ""))
+        .filter((id) => id.length > 0)
+    );
+  } catch {
+    return new Set<string>();
+  }
+}
+
+function writeSharePointBookmarkedPromptIds(upn: string, promptIds: Set<string>): void {
+  if (!upn.trim()) return;
+  const next = Array.from(promptIds.values()).filter((id) => id.trim().length > 0);
+  localStorage.setItem(getSharePointBookmarksKey(upn), JSON.stringify(next));
+}
+
+function migrateUnknownBookmarksToResolvedUser(upn: string): void {
+  const resolvedKey = normalize(upn);
+  if (!resolvedKey || resolvedKey === "unknown@unknown") return;
+
+  const unknownBookmarks = readSharePointBookmarkedPromptIds("unknown@unknown");
+  if (unknownBookmarks.size === 0) return;
+
+  const resolvedBookmarks = readSharePointBookmarkedPromptIds(upn);
+  const merged = new Set<string>([...resolvedBookmarks, ...unknownBookmarks]);
+  writeSharePointBookmarkedPromptIds(upn, merged);
+  localStorage.removeItem(getSharePointBookmarksKey("unknown@unknown"));
+}
+
+function mergeSavedStateForUser(prompt: PromptRecord, userUpn: string, shouldBeSaved: boolean): PromptRecord {
+  const currentSaved = Array.isArray(prompt.savedByUpns) ? prompt.savedByUpns : [];
+  const normalizedUser = normalize(userUpn);
+  const withoutUser = currentSaved.filter((upn) => normalize(upn) !== normalizedUser);
+  return {
+    ...prompt,
+    savedByUpns: shouldBeSaved ? [...withoutUser, userUpn] : withoutUser,
+  };
+}
+
+function applySharePointBookmarks(prompts: PromptRecord[], userUpn: string): PromptRecord[] {
+  const bookmarkedIds = readSharePointBookmarkedPromptIds(userUpn);
+  return prompts.map((prompt) => mergeSavedStateForUser(prompt, userUpn, bookmarkedIds.has(prompt.id)));
+}
+
 export default function PromptsPage() {
   const preferences = React.useMemo(loadPreferences, []);
   const currentUser = useCurrentUser();
@@ -304,10 +361,15 @@ export default function PromptsPage() {
       )
     );
 
-    setPrompts(
+    const normalizedPrompts =
       resolvedMode === "sharepoint"
         ? mapped.filter((prompt) => isNumericPromptId(prompt.id))
-        : mapped
+        : mapped;
+
+    setPrompts(
+      resolvedMode === "sharepoint"
+        ? applySharePointBookmarks(normalizedPrompts, currentUser.upn)
+        : normalizedPrompts
     );
   }
 
@@ -409,6 +471,15 @@ export default function PromptsPage() {
       if (unsubscribe) unsubscribe();
     };
   }, [dataProviderMode]);
+
+  React.useEffect(() => {
+    if (dataProviderMode !== "sharepoint") return;
+    const currentUpn = (currentUser.upn || "").trim();
+    if (!currentUpn) return;
+
+    migrateUnknownBookmarksToResolvedUser(currentUpn);
+    setPrompts((current) => applySharePointBookmarks(current, currentUpn));
+  }, [currentUser.upn, dataProviderMode]);
 
   React.useEffect(() => {
     let isActive = true;
@@ -943,21 +1014,31 @@ export default function PromptsPage() {
 
   function toggleSave(prompt: PromptRecord) {
     if (dataProviderMode === "sharepoint") {
-      const currentUpn = currentUser.upn.trim().toLowerCase();
-      let isNowSaved = false;
+      const userUpn = currentUser.upn.trim();
+      const userUpnKey = normalize(userUpn);
+      if (!userUpnKey) {
+        setStatusMessage("Could not update bookmark right now.");
+        setStatusIntent("error");
+        return;
+      }
+
+      const bookmarkedIds = readSharePointBookmarkedPromptIds(userUpn);
+      const isCurrentlySaved = bookmarkedIds.has(prompt.id);
+      if (isCurrentlySaved) {
+        bookmarkedIds.delete(prompt.id);
+      } else {
+        bookmarkedIds.add(prompt.id);
+      }
+      writeSharePointBookmarkedPromptIds(userUpn, bookmarkedIds);
+
       setPrompts((current) =>
-        current.map((item) => {
-          if (item.id !== prompt.id) return item;
-          const currentSaved = Array.isArray(item.savedByUpns) ? item.savedByUpns : [];
-          const exists = currentSaved.some((upn) => upn.trim().toLowerCase() === currentUpn);
-          const nextSaved = exists
-            ? currentSaved.filter((upn) => upn.trim().toLowerCase() !== currentUpn)
-            : [...currentSaved, currentUser.upn];
-          isNowSaved = !exists;
-          return { ...item, savedByUpns: nextSaved };
-        })
+        current.map((item) =>
+          item.id === prompt.id
+            ? mergeSavedStateForUser(item, userUpn, !isCurrentlySaved)
+            : item
+        )
       );
-      setStatusMessage(isNowSaved ? "Prompt bookmarked." : "Prompt removed from bookmarks.");
+      setStatusMessage(!isCurrentlySaved ? "Prompt bookmarked." : "Bookmark removed.");
       setStatusIntent("success");
       return;
     }
@@ -973,7 +1054,7 @@ export default function PromptsPage() {
     const isNowSaved = Array.isArray(updated.savedByUpns)
       && updated.savedByUpns.some((upn) => upn.trim().toLowerCase() === currentUpn);
 
-    setStatusMessage(isNowSaved ? "Prompt bookmarked." : "Prompt removed from bookmarks.");
+    setStatusMessage(isNowSaved ? "Prompt bookmarked." : "Bookmark removed.");
     setStatusIntent("success");
   }
 

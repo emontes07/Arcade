@@ -20,7 +20,6 @@ import { useAppSettings } from "../hooks/useAppSettings";
 import { getProfile, subscribeProfile, upsertProfile } from "../data/profileStore";
 import {
   getAllPrompts,
-  getSavedPrompts,
   subscribePrompts,
   toggleSavePrompt,
   updatePromptUsage,
@@ -58,6 +57,9 @@ type DashboardCounts = {
   myAgents: number;
   myUseCases: number;
 };
+
+type ProviderMode = "local" | "sharepoint" | "unknown";
+const SHAREPOINT_BOOKMARKS_KEY_PREFIX = "adoptionArcade.prompts.bookmarks.sharepoint.v1";
 
 const useStyles = makeStyles({
   root: {
@@ -165,6 +167,78 @@ function normalizeUpn(value: string): string {
   return (value || "").trim().toLowerCase();
 }
 
+function normalizeProviderMode(value: string | null): ProviderMode {
+  const normalized = (value || "").trim().toLowerCase();
+  if (normalized === "local" || normalized === "sharepoint") {
+    return normalized;
+  }
+  return "unknown";
+}
+
+function isNumericPromptId(value: string): boolean {
+  return /^\d+$/.test((value || "").trim());
+}
+
+function getSharePointBookmarksKey(upn: string): string {
+  const normalizedUpn = normalizeUpn(upn) || "unknown";
+  return `${SHAREPOINT_BOOKMARKS_KEY_PREFIX}.${normalizedUpn}`;
+}
+
+function readSharePointBookmarkedPromptIds(upn: string): Set<string> {
+  const normalizedUpn = normalizeUpn(upn);
+  if (!normalizedUpn) return new Set<string>();
+  try {
+    const raw = localStorage.getItem(getSharePointBookmarksKey(upn));
+    if (!raw) return new Set<string>();
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return new Set<string>();
+    return new Set(
+      parsed
+        .map((item) => (typeof item === "string" ? item.trim() : ""))
+        .filter((id) => id.length > 0)
+    );
+  } catch {
+    return new Set<string>();
+  }
+}
+
+function writeSharePointBookmarkedPromptIds(upn: string, promptIds: Set<string>): void {
+  const normalizedUpn = normalizeUpn(upn);
+  if (!normalizedUpn) return;
+  localStorage.setItem(
+    getSharePointBookmarksKey(upn),
+    JSON.stringify(Array.from(promptIds.values()).filter((id) => id.trim().length > 0))
+  );
+}
+
+function mergeSavedStateForUser(prompt: PromptRecord, userUpn: string, shouldBeSaved: boolean): PromptRecord {
+  const currentSaved = Array.isArray(prompt.savedByUpns) ? prompt.savedByUpns : [];
+  const userKey = normalizeUpn(userUpn);
+  const withoutUser = currentSaved.filter((upn) => normalizeUpn(upn) !== userKey);
+  return {
+    ...prompt,
+    savedByUpns: shouldBeSaved ? [...withoutUser, userUpn] : withoutUser,
+  };
+}
+
+function applySharePointBookmarks(prompts: PromptRecord[], userUpn: string): PromptRecord[] {
+  const bookmarkedIds = readSharePointBookmarkedPromptIds(userUpn);
+  return prompts.map((prompt) => mergeSavedStateForUser(prompt, userUpn, bookmarkedIds.has(prompt.id)));
+}
+
+function migrateUnknownBookmarksToResolvedUser(upn: string): void {
+  const resolved = normalizeUpn(upn);
+  if (!resolved || resolved === "unknown@unknown") return;
+
+  const unknownBookmarks = readSharePointBookmarkedPromptIds("unknown@unknown");
+  if (unknownBookmarks.size === 0) return;
+
+  const resolvedBookmarks = readSharePointBookmarkedPromptIds(upn);
+  const merged = new Set<string>([...resolvedBookmarks, ...unknownBookmarks]);
+  writeSharePointBookmarkedPromptIds(upn, merged);
+  localStorage.removeItem(getSharePointBookmarksKey("unknown@unknown"));
+}
+
 function normalizeDisplayName(name: string, upn: string): string {
   const normalizedName = (name || "").trim();
   if (normalizedName && normalizedName.toLowerCase() !== "unknown") return normalizedName;
@@ -219,6 +293,7 @@ export default function ProfilePage(props: Props) {
   const [statusIntent, setStatusIntent] = React.useState<"success" | "error">("success");
   const [isSavingBio, setIsSavingBio] = React.useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = React.useState(false);
+  const [dataProviderMode, setDataProviderMode] = React.useState<ProviderMode>("unknown");
   const [prompts, setPrompts] = React.useState<PromptRecord[]>(() => getAllPrompts());
   const [agents, setAgents] = React.useState<AgentRecord[]>(() => getAllAgents());
   const [useCases, setUseCases] = React.useState<UseCaseRecord[]>(() => getAllUseCases());
@@ -238,19 +313,96 @@ export default function ProfilePage(props: Props) {
   }, [refreshProfile]);
 
   React.useEffect(() => {
-    setPrompts(getAllPrompts());
+    let cancelled = false;
+
+    async function detectProviderMode() {
+      try {
+        const response = await fetch("/api/config");
+        let mode: ProviderMode = "unknown";
+        if (response.ok) {
+          const payload = (await response.json().catch(() => null)) as { dataProvider?: string } | null;
+          mode = normalizeProviderMode(payload?.dataProvider ?? null);
+        }
+        if (mode === "unknown") {
+          const probe = await fetch("/api/prompts");
+          mode = normalizeProviderMode(probe.headers.get("x-data-provider"));
+        }
+        if (!cancelled && mode !== "unknown") {
+          setDataProviderMode(mode);
+        }
+      } catch {
+        if (!cancelled) {
+          setDataProviderMode("local");
+        }
+      }
+    }
+
+    void detectProviderMode();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    let isActive = true;
+    let unsubPrompts: (() => void) | null = null;
+
+    async function loadPrompts() {
+      if (dataProviderMode === "sharepoint") {
+        try {
+          const response = await fetch("/api/prompts");
+          const modeFromHeader = normalizeProviderMode(response.headers.get("x-data-provider"));
+          if (modeFromHeader !== "unknown" && modeFromHeader !== dataProviderMode && isActive) {
+            setDataProviderMode(modeFromHeader);
+          }
+          if (!response.ok) {
+            if (isActive) setPrompts([]);
+            return;
+          }
+          const payload = (await response.json().catch(() => null)) as PromptRecord[] | null;
+          const apiPrompts = Array.isArray(payload) ? payload : [];
+          if (!isActive) return;
+          setPrompts(
+            applySharePointBookmarks(
+              apiPrompts.filter((prompt) => isNumericPromptId(prompt.id)),
+              currentUser.upn
+            )
+          );
+        } catch {
+          if (isActive) setPrompts([]);
+        }
+        return;
+      }
+
+      if (dataProviderMode === "local" || dataProviderMode === "unknown") {
+        if (!isActive) return;
+        setPrompts(getAllPrompts());
+        unsubPrompts = subscribePrompts(() => setPrompts(getAllPrompts()));
+      }
+    }
+
     setAgents(getAllAgents());
     setUseCases(getAllUseCases());
-
-    const unsubPrompts = subscribePrompts(() => setPrompts(getAllPrompts()));
     const unsubAgents = subscribeAgents(() => setAgents(getAllAgents()));
     const unsubUseCases = subscribeUseCases(() => setUseCases(getAllUseCases()));
+    void loadPrompts();
+
     return () => {
-      unsubPrompts();
+      isActive = false;
+      if (unsubPrompts) unsubPrompts();
       unsubAgents();
       unsubUseCases();
     };
-  }, []);
+  }, [dataProviderMode, currentUser.upn]);
+
+  React.useEffect(() => {
+    if (dataProviderMode !== "sharepoint") return;
+    const currentUpn = (currentUser.upn || "").trim();
+    if (!currentUpn) return;
+
+    migrateUnknownBookmarksToResolvedUser(currentUpn);
+    setPrompts((current) => applySharePointBookmarks(current, currentUpn));
+  }, [currentUser.upn, dataProviderMode]);
 
   React.useEffect(() => {
     if (!statusMessage) return;
@@ -278,10 +430,13 @@ export default function ProfilePage(props: Props) {
 
   const userKey = normalizeUpn(currentUser.upn);
 
-  const bookmarkedPromptsAll = React.useMemo(
-    () => getSavedPrompts(currentUser.upn),
-    [prompts, currentUser.upn]
-  );
+  const bookmarkedPromptsAll = React.useMemo(() => {
+    return prompts.filter((prompt) =>
+      (Array.isArray(prompt.savedByUpns) ? prompt.savedByUpns : []).some(
+        (upn) => normalizeUpn(upn) === userKey
+      )
+    );
+  }, [prompts, userKey]);
   const bookmarkedPrompts = React.useMemo(() => bookmarkedPromptsAll.slice(0, 5), [bookmarkedPromptsAll]);
   const myPromptsAll = React.useMemo(
     () => prompts.filter((prompt) => normalizeUpn(prompt.createdByUpn) === userKey),
@@ -383,6 +538,34 @@ export default function ProfilePage(props: Props) {
   }
 
   function toggleBookmark(prompt: PromptRecord) {
+    if (dataProviderMode === "sharepoint") {
+      const userUpn = currentUser.upn.trim();
+      const userUpnKey = normalizeUpn(userUpn);
+      if (!userUpnKey) {
+        showStatus("Could not update bookmark right now.", "error");
+        return;
+      }
+
+      const bookmarkedIds = readSharePointBookmarkedPromptIds(userUpn);
+      const isCurrentlySaved = bookmarkedIds.has(prompt.id);
+      if (isCurrentlySaved) {
+        bookmarkedIds.delete(prompt.id);
+      } else {
+        bookmarkedIds.add(prompt.id);
+      }
+      writeSharePointBookmarkedPromptIds(userUpn, bookmarkedIds);
+
+      setPrompts((current) =>
+        current.map((item) =>
+          item.id === prompt.id
+            ? mergeSavedStateForUser(item, userUpn, !isCurrentlySaved)
+            : item
+        )
+      );
+      showStatus(!isCurrentlySaved ? "Prompt bookmarked." : "Bookmark removed.", "success");
+      return;
+    }
+
     const updated = toggleSavePrompt(prompt.id, currentUser.upn);
     if (!updated) {
       showStatus("Could not update bookmark right now.", "error");
