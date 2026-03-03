@@ -129,6 +129,16 @@ function getFieldInternalName(field) {
   );
 }
 
+function getFieldTitle(field) {
+  if (!field || typeof field !== "object") return "";
+  return (
+    String(field.Title || "").trim() ||
+    String(field.DisplayName || "").trim() ||
+    String(field.title || "").trim() ||
+    ""
+  );
+}
+
 function getFieldMetaFromXml(xml, fallbackName) {
   const source = String(xml || "");
   const nameMatch = source.match(/\bName="([^"]+)"/i);
@@ -219,9 +229,110 @@ function fieldExists(fields, internalName) {
   return fields.some((field) => normalizeName(getFieldInternalName(field)) === key);
 }
 
+function fieldMatchesExpected(field, expectedInternalName, expectedDisplayName) {
+  const expectedInternal = normalizeName(expectedInternalName);
+  const expectedDisplay = normalizeName(expectedDisplayName);
+  const internalCandidates = [
+    String(field && field.InternalName ? field.InternalName : ""),
+    String(field && field.Name ? field.Name : ""),
+    String(field && field.StaticName ? field.StaticName : ""),
+    String(field && field.EntityPropertyName ? field.EntityPropertyName : ""),
+    getFieldInternalName(field),
+  ]
+    .map((value) => normalizeName(value))
+    .filter(Boolean);
+  const titleCandidate = normalizeName(getFieldTitle(field));
+  const isOfficialFieldExpectation = expectedInternal === "isofficial";
+  const hasEncodedOfficialInternal = internalCandidates.some((candidate) =>
+    candidate.startsWith("is_x0020_official")
+  );
+
+  return (
+    (!!expectedInternal && internalCandidates.includes(expectedInternal))
+    || (!!expectedDisplay && titleCandidate === expectedDisplay)
+    || (isOfficialFieldExpectation && hasEncodedOfficialInternal)
+  );
+}
+
+function findMatchingField(fields, expectedInternalName, expectedDisplayName) {
+  return fields.find((field) => fieldMatchesExpected(field, expectedInternalName, expectedDisplayName)) || null;
+}
+
+function findDuplicateWithZeroSuffix(fields, expectedDisplayName) {
+  const expectedDisplay = normalizeName(expectedDisplayName);
+  if (!expectedDisplay) return null;
+
+  return (
+    fields.find((field) => {
+      const title = normalizeName(getFieldTitle(field));
+      const internal = normalizeName(getFieldInternalName(field));
+      return title === expectedDisplay && /0$/.test(internal);
+    }) || null
+  );
+}
+
+function sleep(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return;
+  const shared = new SharedArrayBuffer(4);
+  const int = new Int32Array(shared);
+  Atomics.wait(int, 0, 0, ms);
+}
+
+function summarizeNearbyFields(fields, expectedInternalName, expectedDisplayName, limit = 8) {
+  const expectedInternal = normalizeName(expectedInternalName);
+  const expectedDisplay = normalizeName(expectedDisplayName);
+  const keyword = (expectedInternal || expectedDisplay).replace(/\s+/g, "");
+
+  const ranked = fields
+    .map((field) => {
+      const title = getFieldTitle(field);
+      const internal = getFieldInternalName(field);
+      const entityProperty = String(field && field.EntityPropertyName ? field.EntityPropertyName : "").trim();
+      const haystack = normalizeName([title, internal, entityProperty].join(" ")).replace(/\s+/g, "");
+      const score = keyword && haystack.includes(keyword) ? 2 : haystack.includes("official") ? 1 : 0;
+      return {
+        title: title || "(no title)",
+        internal: internal || "(no internal name)",
+        entityProperty: entityProperty || "(no entity property)",
+        score,
+      };
+    })
+    .sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
+
+  const sample = ranked.slice(0, Math.max(1, limit));
+  return sample
+    .map((entry) => `Title="${entry.title}", InternalName="${entry.internal}", EntityPropertyName="${entry.entityProperty}"`)
+    .join("\n");
+}
+
+function verifyFieldWithRetry({ siteUrl, listTitle, internalName, displayName, retries = 6, delayMs = 500 }) {
+  for (let attempt = 1; attempt <= retries; attempt += 1) {
+    const fields = listFields(siteUrl, listTitle);
+    const match = findMatchingField(fields, internalName, displayName);
+    if (match) {
+      return { ok: true, fields };
+    }
+    if (attempt < retries) {
+      sleep(delayMs);
+    }
+  }
+
+  const fields = listFields(siteUrl, listTitle);
+  return { ok: false, fields };
+}
+
 function ensureListField({ siteUrl, listTitle, internalName, displayName, type, xml }) {
   const fieldsBefore = listFields(siteUrl, listTitle);
-  if (fieldExists(fieldsBefore, internalName)) {
+  if (findMatchingField(fieldsBefore, internalName, displayName)) {
+    return "exists";
+  }
+
+  const duplicateWithZeroSuffix = findDuplicateWithZeroSuffix(fieldsBefore, displayName);
+  if (duplicateWithZeroSuffix) {
+    console.warn(
+      `[sharepoint] warning: duplicate-like field already present for "${displayName}" ` +
+      `(InternalName=${getFieldInternalName(duplicateWithZeroSuffix)}). Skipping create.`
+    );
     return "exists";
   }
 
@@ -239,10 +350,19 @@ function ensureListField({ siteUrl, listTitle, internalName, displayName, type, 
     "json",
   ]);
 
-  const fieldsAfter = listFields(siteUrl, listTitle);
-  if (!fieldExists(fieldsAfter, internalName)) {
+  const verification = verifyFieldWithRetry({
+    siteUrl,
+    listTitle,
+    internalName,
+    displayName,
+    retries: 6,
+    delayMs: 500,
+  });
+  if (!verification.ok) {
+    const nearby = summarizeNearbyFields(verification.fields, internalName, displayName);
     throw new Error(
-      `Field '${internalName}' (${displayName}, ${type}) was reported as added but was not found on list '${listTitle}'.`
+      `Field '${internalName}' (${displayName}, ${type}) was reported as added but was not found on list '${listTitle}' after retries.\n` +
+      `Nearby fields sample:\n${nearby || "(none)"}`
     );
   }
 

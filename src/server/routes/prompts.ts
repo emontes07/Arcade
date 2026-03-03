@@ -352,6 +352,9 @@ function parseAdminUpnAllowlist(): string[] {
     .filter(Boolean);
 }
 
+const OFFICIAL_FIELD_MISSING_MESSAGE =
+  "Official field missing. Expected Is_x0020_Official or IsOfficial.";
+
 function isAdminRequest(req: express.Request): boolean {
   const upn = toNonEmptyString(
     req.header("x-user-upn")
@@ -426,9 +429,9 @@ export function registerPromptsRoutes(ex: any) {
   function isMissingIsOfficialFieldError(error: unknown): boolean {
     if (!error || typeof error !== "object") return false;
     const maybe = error as { code?: string; message?: string };
-    if (maybe.code === "MISSING_IS_OFFICIAL_FIELD") return true;
+    if (maybe.code === "MISSING_OFFICIAL_FIELD" || maybe.code === "MISSING_IS_OFFICIAL_FIELD") return true;
     const message = (maybe.message || "").toLowerCase();
-    return message.includes("isofficial field missing");
+    return message.includes("official field missing");
   }
 
   function getGraphErrorDetails(error: unknown):
@@ -726,7 +729,7 @@ export function registerPromptsRoutes(ex: any) {
         return res.status(404).json({ error: "Prompt not found" });
       }
       if (isMissingIsOfficialFieldError(error)) {
-        return res.status(500).json({ error: "IsOfficial field missing on Prompts list; run provisioning." });
+        return res.status(500).json({ error: OFFICIAL_FIELD_MISSING_MESSAGE });
       }
       const message = error instanceof Error ? error.message : "Failed to update official status";
       const details = getGraphErrorDetails(error);

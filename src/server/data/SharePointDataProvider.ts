@@ -20,6 +20,9 @@ type ParsedDataUrl = {
 
 const ATTACHMENTS_LIBRARY_NAME = "Attachments";
 const ATTACHMENT_URLS_FIELD = "AttachmentUrls";
+const OFFICIAL_FIELDS = ["Is_x0020_Official", "IsOfficial"] as const;
+const OFFICIAL_FIELD_MISSING_MESSAGE =
+  "Official field missing. Expected Is_x0020_Official or IsOfficial.";
 const MAX_HERO_IMAGE_BYTES = 1_500_000;
 const ALLOWED_HERO_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp"]);
 const HERO_IMAGE_TOO_LARGE_MESSAGE = "Cover image too large (max 1.5MB). Please choose a smaller image.";
@@ -199,7 +202,11 @@ function isMissingIsOfficialFieldError(error: unknown): boolean {
     .join(" ")
     .toLowerCase();
 
-  if (!message.includes("isofficial")) return false;
+  const hasOfficialFieldToken =
+    message.includes("isofficial")
+    || message.includes("is_x0020_official")
+    || message.includes("official field missing on prompts list");
+  if (!hasOfficialFieldToken) return false;
 
   return (
     message.includes("field") ||
@@ -208,6 +215,38 @@ function isMissingIsOfficialFieldError(error: unknown): boolean {
     message.includes("invalid request") ||
     message.includes("property")
   );
+}
+
+function resolveOfficialFieldValue(fields: Record<string, unknown>): boolean {
+  const directValue = fields[OFFICIAL_FIELDS[0]] ?? fields[OFFICIAL_FIELDS[1]];
+  if (typeof directValue !== "undefined" && directValue !== null) {
+    return toBoolean(directValue, false);
+  }
+
+  const officialKey = Object.keys(fields).find((key) => /^is_x0020_official\d*$/i.test(key));
+  if (officialKey) {
+    return toBoolean(fields[officialKey], false);
+  }
+
+  return false;
+}
+
+function normalizeKey(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+function hasColumnName(column: Record<string, unknown>, name: string): boolean {
+  const target = normalizeKey(name);
+  const candidates = [
+    toText(column.name),
+    toText(column.internalName),
+    toText(column.staticName),
+    toText(column.displayName),
+  ]
+    .map((candidate) => normalizeKey(candidate))
+    .filter(Boolean);
+
+  return candidates.includes(target);
 }
 
 function sanitizeFileName(originalName: string): string {
@@ -320,7 +359,7 @@ function toPrompt(item: SharePointItem): PromptRecord {
   const votes = toInt(fields.UpvoteCount, 0);
   const usage = toInt(fields.UsageCount, 0);
   const votersUpn = parseVoters(fields.VotersUpn);
-  const isOfficial = toBoolean(fields.IsOfficial, false);
+  const isOfficial = resolveOfficialFieldValue(fields);
   const coverImageUrl = toText(fields.HeroImageUrl) || undefined;
   const attachmentUrls = parseAttachmentUrls(fields[ATTACHMENT_URLS_FIELD]);
   const attachments = attachmentUrls.map((url) =>
@@ -355,6 +394,8 @@ function toPrompt(item: SharePointItem): PromptRecord {
 
 export class SharePointDataProvider implements IDataProvider {
   private readonly listTitle: string;
+  private officialFieldInternalName: string | null | undefined;
+  private officialFieldResolutionPromise: Promise<string | null> | null = null;
 
   constructor() {
     this.listTitle = toText(process.env.SHAREPOINT_PROMPTS_LIST) || "Prompts";
@@ -375,6 +416,41 @@ export class SharePointDataProvider implements IDataProvider {
     return { siteId, listId };
   }
 
+  private async resolveOfficialFieldInternalName(): Promise<string | null> {
+    if (typeof this.officialFieldInternalName !== "undefined") {
+      return this.officialFieldInternalName;
+    }
+
+    if (this.officialFieldResolutionPromise) {
+      return this.officialFieldResolutionPromise;
+    }
+
+    this.officialFieldResolutionPromise = (async () => {
+      const { siteId, listId } = await this.getGraphContext();
+      const payload = (await graphFetch(
+        `/sites/${siteId}/lists/${listId}/columns?$top=200`
+      )) as { value?: Record<string, unknown>[] } | null;
+      const columns = Array.isArray(payload?.value) ? payload.value : [];
+
+      for (const preferredName of OFFICIAL_FIELDS) {
+        const match = columns.find((column) => hasColumnName(column, preferredName));
+        if (match) {
+          const resolved = toText(match.name) || toText(match.internalName) || preferredName;
+          this.officialFieldInternalName = resolved;
+          return resolved;
+        }
+      }
+
+      this.officialFieldInternalName = null;
+      return null;
+    })()
+      .finally(() => {
+        this.officialFieldResolutionPromise = null;
+      });
+
+    return this.officialFieldResolutionPromise;
+  }
+
   private async getItemByIdOrNull(id: string): Promise<SharePointItem | null> {
     const itemId = toText(id);
     if (!itemId) return null;
@@ -391,7 +467,7 @@ export class SharePointDataProvider implements IDataProvider {
     }
   }
 
-  private toCreateFields(prompt: Prompt): Record<string, unknown> {
+  private toCreateFields(prompt: Prompt, officialFieldInternalName: string | null): Record<string, unknown> {
     const coverImageSelected =
       typeof prompt.coverImageSelected === "boolean"
         ? prompt.coverImageSelected
@@ -399,7 +475,7 @@ export class SharePointDataProvider implements IDataProvider {
     const safeCoverImageUrl = coverImageSelected
       ? sanitizeFieldValue(prompt.coverImageUrl || "")
       : "";
-    return {
+    const fields: Record<string, unknown> = {
       Title: sanitizeFieldValue(prompt.title),
       PromptText: sanitizeFieldValue(prompt.promptText || prompt.text || ""),
       App: sanitizeFieldValue(prompt.app),
@@ -412,11 +488,16 @@ export class SharePointDataProvider implements IDataProvider {
       UpvoteCount: 0,
       UsageCount: 0,
       VotersUpn: "",
-      IsOfficial: false,
       ArcadeId: sanitizeFieldValue(prompt.id || ""),
       HeroImageUrl: safeCoverImageUrl,
       AttachmentUrls: "[]",
     };
+
+    if (officialFieldInternalName) {
+      fields[officialFieldInternalName] = false;
+    }
+
+    return fields;
   }
 
   private async uploadPromptFile(
@@ -487,6 +568,7 @@ export class SharePointDataProvider implements IDataProvider {
 
   async createPrompt(prompt: Prompt): Promise<Prompt> {
     const { siteId, listId } = await this.getGraphContext();
+    const officialFieldInternalName = await this.resolveOfficialFieldInternalName();
     const now = new Date().toISOString();
     const explicitHeroFlag = (prompt as Prompt & { coverImageIncluded?: unknown }).coverImageIncluded;
     const coverImageIncluded =
@@ -516,7 +598,7 @@ export class SharePointDataProvider implements IDataProvider {
     try {
       const payload = (await graphFetch(`/sites/${siteId}/lists/${listId}/items`, {
         method: "POST",
-        body: JSON.stringify({ fields: this.toCreateFields(normalized) }),
+        body: JSON.stringify({ fields: this.toCreateFields(normalized, officialFieldInternalName) }),
       })) as SharePointItem | null;
 
       const createdId = payload ? itemIdValue(payload) : "";
@@ -578,7 +660,7 @@ export class SharePointDataProvider implements IDataProvider {
       return toPrompt(reloaded);
     } catch (error) {
       if (isMissingIsOfficialFieldError(error)) {
-        throw makeProviderError("IsOfficial field missing on Prompts list; run provisioning.", "MISSING_IS_OFFICIAL_FIELD");
+        throw makeProviderError(OFFICIAL_FIELD_MISSING_MESSAGE, "MISSING_OFFICIAL_FIELD");
       }
       throw makeProviderError(asGraphMessage(error));
     }
@@ -608,15 +690,20 @@ export class SharePointDataProvider implements IDataProvider {
     }
     if (typeof patch.app === "string") fieldsPatch.App = sanitizeFieldValue(merged.app);
     if (typeof patch.team === "string") fieldsPatch.Department = sanitizeFieldValue(merged.team);
-    if (typeof patch.isOfficial === "boolean") {
-      fieldsPatch.IsOfficial = patch.isOfficial;
-    }
     if (Array.isArray(patch.tags) || typeof patch.tags === "string") {
       fieldsPatch.Tags = sanitizeFieldValue(joinTags(merged.tags || []));
     }
 
     const { siteId, listId } = await this.getGraphContext();
     try {
+      if (typeof patch.isOfficial === "boolean") {
+        const officialFieldKey = await this.resolveOfficialFieldInternalName();
+        if (!officialFieldKey) {
+          throw makeProviderError(OFFICIAL_FIELD_MISSING_MESSAGE, "MISSING_OFFICIAL_FIELD");
+        }
+        fieldsPatch[officialFieldKey] = !!patch.isOfficial;
+      }
+
       if (typeof patch.coverImageUrl === "string") {
         const coverImageUrl = toText(patch.coverImageUrl);
         if (coverImageUrl.toLowerCase().startsWith("data:image/")) {
@@ -642,7 +729,7 @@ export class SharePointDataProvider implements IDataProvider {
     } catch (error) {
       if (isNotFoundGraphError(error)) throw makeNotFoundError();
       if (typeof patch.isOfficial === "boolean" && isMissingIsOfficialFieldError(error)) {
-        throw makeProviderError("IsOfficial field missing on Prompts list; run provisioning.", "MISSING_IS_OFFICIAL_FIELD");
+        throw makeProviderError(OFFICIAL_FIELD_MISSING_MESSAGE, "MISSING_OFFICIAL_FIELD");
       }
       if (hasProviderCode(error)) throw error;
       throw makeProviderError(asGraphMessage(error));

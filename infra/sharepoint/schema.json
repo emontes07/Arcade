@@ -44,7 +44,7 @@
         },
         {
           "name": "IsOfficial",
-          "xml": "<Field Type=\"Boolean\" DisplayName=\"Is Official\" StaticName=\"IsOfficial\" Name=\"IsOfficial\" Default=\"0\" Group=\"Adoption Arcade\" />"
+          "xml": "<Field Type=\"Boolean\" DisplayName=\"IsOfficial\" StaticName=\"IsOfficial\" Name=\"IsOfficial\" Default=\"0\" Group=\"Adoption Arcade\" />"
         },
         {
           "name": "VotersUpn",
