@@ -27,6 +27,7 @@ type Props = {
   onShare: (prompt: PromptRecord) => void | Promise<void>;
   onToggleSave: (prompt: PromptRecord) => void | Promise<void>;
   isAdmin: boolean;
+  isOfficialToggleLoading?: boolean;
   onToggleOfficial: (prompt: PromptRecord, isOfficial: boolean) => void | Promise<void>;
   onEdit: (prompt: PromptRecord) => void;
   onDelete: (prompt: PromptRecord) => void | Promise<void>;
@@ -450,9 +451,14 @@ export default function PromptDetailsDialog(props: Props) {
                     {props.isAdmin && (
                       <Button
                         appearance="secondary"
+                        disabled={props.isOfficialToggleLoading}
                         onClick={() => props.onToggleOfficial(prompt, !prompt.isOfficial)}
                       >
-                        {prompt.isOfficial ? "Remove Official" : "Mark Official"}
+                        {props.isOfficialToggleLoading
+                          ? "Saving..."
+                          : prompt.isOfficial
+                            ? "Remove Official"
+                            : "Mark Official"}
                       </Button>
                     )}
                     {canManage && (

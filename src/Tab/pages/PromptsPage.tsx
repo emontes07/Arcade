@@ -197,6 +197,7 @@ export default function PromptsPage() {
   const [statusIntent, setStatusIntent] = React.useState<"success" | "error">("success");
   const [dataProviderMode, setDataProviderMode] = React.useState<ProviderMode>("unknown");
   const [isAdmin, setIsAdmin] = React.useState(false);
+  const [officialTogglePromptId, setOfficialTogglePromptId] = React.useState<string | null>(null);
   const [showSubmit, setShowSubmit] = React.useState(false);
   const [submitMode, setSubmitMode] = React.useState<"create" | "edit">("create");
   const [editingPromptId, setEditingPromptId] = React.useState<string | null>(null);
@@ -615,6 +616,7 @@ export default function PromptsPage() {
       return;
     }
 
+    setOfficialTogglePromptId(prompt.id);
     try {
       const response = await fetch(`/api/prompts/${encodeURIComponent(prompt.id)}/official`, {
         method: "PATCH",
@@ -667,6 +669,8 @@ export default function PromptsPage() {
     } catch {
       setStatusMessage("Could not update official status.");
       setStatusIntent("error");
+    } finally {
+      setOfficialTogglePromptId((current) => (current === prompt.id ? null : current));
     }
   }
 
@@ -1081,6 +1085,7 @@ export default function PromptsPage() {
         onShare={sharePrompt}
         onToggleSave={toggleSave}
         isAdmin={isAdmin}
+        isOfficialToggleLoading={officialTogglePromptId === selectedPrompt?.id}
         onToggleOfficial={toggleOfficialStatus}
         onEdit={openEditPromptDialog}
         onDelete={onDeletePrompt}
