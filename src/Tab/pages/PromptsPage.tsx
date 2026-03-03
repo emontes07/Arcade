@@ -207,11 +207,58 @@ export default function PromptsPage() {
   const [editingPromptId, setEditingPromptId] = React.useState<string | null>(null);
   const [submitForm, setSubmitForm] = React.useState<SubmitForm>(EMPTY_SUBMIT_FORM);
 
-  React.useEffect(() => {
-    seedPromptsIfEmpty(PROMPTS_SEED);
-    setPrompts(getAllPrompts());
-    return subscribePrompts(() => setPrompts(getAllPrompts()));
-  }, []);
+  function upsertPromptInState(nextPrompt: PromptRecord) {
+    setPrompts((current) => {
+      const index = current.findIndex((item) => item.id === nextPrompt.id);
+      if (index < 0) return [nextPrompt, ...current];
+      const next = current.slice();
+      next[index] = nextPrompt;
+      return next;
+    });
+  }
+
+  function removePromptFromState(promptId: string) {
+    setPrompts((current) => current.filter((item) => item.id !== promptId));
+  }
+
+  async function reloadPromptsFromServer(preferredMode?: ProviderMode) {
+    const response = await fetch("/api/prompts");
+    const modeFromHeader = normalizeProviderMode(response.headers.get("x-data-provider"));
+    const resolvedMode = modeFromHeader !== "unknown" ? modeFromHeader : preferredMode ?? "unknown";
+    if (modeFromHeader !== "unknown" && modeFromHeader !== dataProviderMode) {
+      setDataProviderMode(modeFromHeader);
+    }
+
+    if (!response.ok) {
+      const payload = (await response.json().catch(() => null)) as ApiErrorPayload | null;
+      const responseError = payload && typeof payload.error === "string" ? payload.error : "Failed to load prompts.";
+      throw new Error(responseError);
+    }
+
+    const payload = (await response.json().catch(() => null)) as PromptRecord[] | ApiErrorPayload | null;
+    const apiPrompts = Array.isArray(payload) ? payload : [];
+    const mapped = apiPrompts.map((apiPrompt) =>
+      toLocalPromptRecord(
+        apiPrompt,
+        {
+          app: apiPrompt.app || "",
+          team: apiPrompt.team || "",
+          title: apiPrompt.title || "",
+          promptText: apiPrompt.promptText || apiPrompt.text || "",
+          tags: apiPrompt.tags || [],
+          customTagText: "",
+          coverImageUrl: apiPrompt.coverImageUrl || "",
+          attachments: [],
+        }
+      )
+    );
+
+    setPrompts(
+      resolvedMode === "sharepoint"
+        ? mapped.filter((prompt) => isNumericPromptId(prompt.id))
+        : mapped
+    );
+  }
 
   React.useEffect(() => {
     let cancelled = false;
@@ -219,9 +266,15 @@ export default function PromptsPage() {
     async function loadProviderMode() {
       try {
         const response = await fetch("/api/config");
-        if (!response.ok) return;
-        const payload = (await response.json().catch(() => null)) as { dataProvider?: string } | null;
-        const mode = normalizeProviderMode(payload?.dataProvider ?? null);
+        let mode: ProviderMode = "unknown";
+        if (response.ok) {
+          const payload = (await response.json().catch(() => null)) as { dataProvider?: string } | null;
+          mode = normalizeProviderMode(payload?.dataProvider ?? null);
+        }
+        if (mode === "unknown") {
+          const probe = await fetch("/api/prompts");
+          mode = normalizeProviderMode(probe.headers.get("x-data-provider"));
+        }
         if (!cancelled && mode !== "unknown") {
           setDataProviderMode(mode);
         }
@@ -235,6 +288,42 @@ export default function PromptsPage() {
       cancelled = true;
     };
   }, []);
+
+  React.useEffect(() => {
+    let isActive = true;
+    let unsubscribe: (() => void) | undefined;
+
+    async function loadPromptsForMode() {
+      setSelectedPrompt(null);
+      if (dataProviderMode === "sharepoint") {
+        try {
+          await reloadPromptsFromServer("sharepoint");
+        } catch (error) {
+          if (!isActive) return;
+          setPrompts([]);
+          setStatusMessage(error instanceof Error ? error.message : "Could not load prompts.");
+          setStatusIntent("error");
+        }
+        return;
+      }
+
+      if (dataProviderMode === "local") {
+        seedPromptsIfEmpty(PROMPTS_SEED);
+        if (!isActive) return;
+        setPrompts(getAllPrompts());
+        unsubscribe = subscribePrompts(() => setPrompts(getAllPrompts()));
+        return;
+      }
+
+      setPrompts([]);
+    }
+
+    void loadPromptsForMode();
+    return () => {
+      isActive = false;
+      if (unsubscribe) unsubscribe();
+    };
+  }, [dataProviderMode]);
 
   React.useEffect(() => {
     let isActive = true;
@@ -309,18 +398,22 @@ export default function PromptsPage() {
     },
     [appSettings.apps]
   );
+  const promptsForDisplay = React.useMemo(
+    () => (dataProviderMode === "sharepoint" ? prompts.filter((prompt) => isNumericPromptId(prompt.id)) : prompts),
+    [prompts, dataProviderMode]
+  );
   const teams = React.useMemo(
-    () => ["All", ...Array.from(new Set(prompts.map((prompt) => prompt.team))).sort()],
-    [prompts]
+    () => ["All", ...Array.from(new Set(promptsForDisplay.map((prompt) => prompt.team))).sort()],
+    [promptsForDisplay]
   );
   const suggestedTags = React.useMemo(() => {
-    const tags = prompts.flatMap((prompt) => prompt.tags || []);
+    const tags = promptsForDisplay.flatMap((prompt) => prompt.tags || []);
     return normalizeTags(tags).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
-  }, [prompts]);
+  }, [promptsForDisplay]);
 
   const filtered = React.useMemo(() => {
     const q = normalize(debouncedQuery);
-    let items = prompts.slice();
+    let items = promptsForDisplay.slice();
 
     if (appFilter !== ALL_APP_FILTER) {
       items = items.filter((item) => normalizeAppFilterValue(item.app) === appFilter);
@@ -352,7 +445,7 @@ export default function PromptsPage() {
 
     items.sort((a, b) => b.usage - a.usage || b.updatedAt.localeCompare(a.updatedAt));
     return items;
-  }, [prompts, appFilter, teamFilter, officialFilter, debouncedQuery, sortBy]);
+  }, [promptsForDisplay, appFilter, teamFilter, officialFilter, debouncedQuery, sortBy]);
 
   function clearFilters() {
     setQuery("");
@@ -434,9 +527,17 @@ export default function PromptsPage() {
           },
           prompt
         );
-        updatePromptInStore(updatedPrompt);
+        if (providerModeFromResponse === "sharepoint" || dataProviderMode === "sharepoint") {
+          upsertPromptInState(updatedPrompt);
+        } else {
+          updatePromptInStore(updatedPrompt);
+        }
       } else {
-        updatePromptUsage(prompt.id, 1);
+        if (providerModeFromResponse === "sharepoint" || dataProviderMode === "sharepoint") {
+          upsertPromptInState({ ...prompt, usage: Math.max(0, prompt.usage + 1) });
+        } else {
+          updatePromptUsage(prompt.id, 1);
+        }
       }
     } catch (error) {
       console.error("Prompt usage increment failed", {
@@ -444,7 +545,9 @@ export default function PromptsPage() {
         promptId: prompt.id,
       });
       copyWriteFailed = true;
-      updatePromptUsage(prompt.id, 1);
+      if (dataProviderMode !== "sharepoint") {
+        updatePromptUsage(prompt.id, 1);
+      }
     }
     if (copyWriteFailed) {
       setStatusMessage(
@@ -551,7 +654,11 @@ export default function PromptsPage() {
           },
           prompt
         );
-        updatePromptInStore(updatedPrompt);
+        if (providerModeFromResponse === "sharepoint" || dataProviderMode === "sharepoint") {
+          upsertPromptInState(updatedPrompt);
+        } else {
+          updatePromptInStore(updatedPrompt);
+        }
 
         const voterKey = currentUser.upn.trim().toLowerCase();
         const voters = Array.isArray(updatedPrompt.votersUpn)
@@ -568,6 +675,11 @@ export default function PromptsPage() {
           promptId: prompt.id,
           voterUpn: currentUser.upn,
         });
+        if (dataProviderMode === "sharepoint") {
+          setStatusMessage("Could not upvote this prompt.");
+          setStatusIntent("error");
+          return;
+        }
         const updated = upvotePrompt(prompt.id, currentUser.upn);
         if (!updated) {
           setStatusMessage("Could not upvote this prompt.");
@@ -684,7 +796,11 @@ export default function PromptsPage() {
         },
         prompt
       );
-      updatePromptInStore(updatedPrompt);
+      if (providerModeFromResponse === "sharepoint" || dataProviderMode === "sharepoint") {
+        upsertPromptInState(updatedPrompt);
+      } else {
+        updatePromptInStore(updatedPrompt);
+      }
       setStatusMessage(isOfficial ? "Prompt marked as Official." : "Official badge removed.");
       setStatusIntent("success");
     } catch {
@@ -696,6 +812,26 @@ export default function PromptsPage() {
   }
 
   function toggleSave(prompt: PromptRecord) {
+    if (dataProviderMode === "sharepoint") {
+      const currentUpn = currentUser.upn.trim().toLowerCase();
+      let isNowSaved = false;
+      setPrompts((current) =>
+        current.map((item) => {
+          if (item.id !== prompt.id) return item;
+          const currentSaved = Array.isArray(item.savedByUpns) ? item.savedByUpns : [];
+          const exists = currentSaved.some((upn) => upn.trim().toLowerCase() === currentUpn);
+          const nextSaved = exists
+            ? currentSaved.filter((upn) => upn.trim().toLowerCase() !== currentUpn)
+            : [...currentSaved, currentUser.upn];
+          isNowSaved = !exists;
+          return { ...item, savedByUpns: nextSaved };
+        })
+      );
+      setStatusMessage(isNowSaved ? "Prompt bookmarked." : "Prompt removed from bookmarks.");
+      setStatusIntent("success");
+      return;
+    }
+
     const updated = toggleSavePrompt(prompt.id, currentUser.upn);
     if (!updated) {
       setStatusMessage("Could not update bookmark right now.");
@@ -806,7 +942,10 @@ export default function PromptsPage() {
         const payload = (await response.json().catch(() => null)) as ApiErrorPayload | null;
         const responseError = payload && typeof payload.error === "string" ? payload.error : "";
         if (response.status === 404) {
-          deletePromptFromStore(prompt.id);
+          if (dataProviderMode !== "sharepoint") {
+            deletePromptFromStore(prompt.id);
+          }
+          removePromptFromState(prompt.id);
           setSelectedPrompt((current) => (current?.id === prompt.id ? null : current));
           if (editingPromptId === prompt.id) {
             closeSubmitDialog();
@@ -820,7 +959,11 @@ export default function PromptsPage() {
         return;
       }
 
-      deletePromptFromStore(prompt.id);
+      if (dataProviderMode === "sharepoint") {
+        removePromptFromState(prompt.id);
+      } else {
+        deletePromptFromStore(prompt.id);
+      }
       setSelectedPrompt((current) => (current?.id === prompt.id ? null : current));
       if (editingPromptId === prompt.id) {
         closeSubmitDialog();
@@ -927,7 +1070,11 @@ export default function PromptsPage() {
             coverImageSelected: !!form.coverImageUrl.trim(),
             updatedAt: new Date().toISOString(),
           };
-          updatePromptInStore(locallyUpdated);
+          if (dataProviderMode === "sharepoint") {
+            upsertPromptInState(locallyUpdated);
+          } else {
+            updatePromptInStore(locallyUpdated);
+          }
           closeSubmitDialog();
           setStatusMessage("Prompt updated.");
           setStatusIntent("success");
@@ -1007,9 +1154,17 @@ export default function PromptsPage() {
       );
 
       if (isEditMode) {
-        updatePromptInStore(nextPrompt);
+        if (dataProviderMode === "sharepoint") {
+          upsertPromptInState(nextPrompt);
+        } else {
+          updatePromptInStore(nextPrompt);
+        }
       } else {
-        addPrompt(nextPrompt);
+        if (dataProviderMode === "sharepoint") {
+          upsertPromptInState(nextPrompt);
+        } else {
+          addPrompt(nextPrompt);
+        }
       }
 
       closeSubmitDialog();
@@ -1056,6 +1211,39 @@ export default function PromptsPage() {
     }
   }
 
+  async function cleanupPromptCache() {
+    if (!isAdmin) return;
+    const storage = globalThis.localStorage;
+    if (storage) {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < storage.length; i += 1) {
+        const key = storage.key(i);
+        if (!key) continue;
+        if (key.startsWith("adoptionArcade.prompts") || key === PREFERENCES_KEY) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((key) => storage.removeItem(key));
+    }
+
+    setPrompts([]);
+    setSelectedPrompt(null);
+
+    try {
+      if (dataProviderMode === "sharepoint") {
+        await reloadPromptsFromServer("sharepoint");
+      } else if (dataProviderMode === "local") {
+        seedPromptsIfEmpty(PROMPTS_SEED);
+        setPrompts(getAllPrompts());
+      }
+      setStatusMessage("Local cache cleared.");
+      setStatusIntent("success");
+    } catch (error) {
+      setStatusMessage(error instanceof Error ? error.message : "Could not reload prompts.");
+      setStatusIntent("error");
+    }
+  }
+
   return (
     <div className="prompt-library-root">
       <div className="prompt-library-header">
@@ -1078,6 +1266,8 @@ export default function PromptsPage() {
         onSortChange={setSortBy}
         onClear={clearFilters}
         onSubmitOpen={openCreatePromptDialog}
+        showCleanupCache={isAdmin}
+        onCleanupCache={cleanupPromptCache}
       />
 
       <div className="prompt-results-meta" role="status" aria-live="polite">

@@ -24,6 +24,8 @@ type Props = {
   onSortChange: (value: PromptSort) => void;
   onClear: () => void;
   onSubmitOpen: () => void;
+  showCleanupCache?: boolean;
+  onCleanupCache?: () => void;
 };
 
 export default function PromptToolbar(props: Props) {
@@ -98,6 +100,11 @@ export default function PromptToolbar(props: Props) {
         <Button appearance="primary" onClick={props.onSubmitOpen}>
           Submit Prompt
         </Button>
+        {props.showCleanupCache && props.onCleanupCache && (
+          <Button appearance="secondary" onClick={props.onCleanupCache}>
+            Cleanup local cache
+          </Button>
+        )}
       </div>
     </section>
   );
