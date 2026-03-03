@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Button, Dropdown, Input, Option } from "@fluentui/react-components";
+import { Button, Combobox, Dropdown, Input, Option } from "@fluentui/react-components";
 import { PromptSort } from "../../models/prompt";
 
 type AppOption = {
@@ -36,7 +36,26 @@ export default function PromptToolbar(props: Props) {
     props.apps.find((app) => app.value === props.appFilter)?.label ?? "All apps";
   const selectedAgentLabel =
     props.agents.find((agent) => agent.value === props.agentFilter)?.label ?? "All agents";
+  const allAgentsValue = props.agents[0]?.value ?? "all";
+  const [agentQuery, setAgentQuery] = React.useState(
+    props.agentFilter === allAgentsValue ? "" : selectedAgentLabel
+  );
   const officialFilterLabel = props.officialFilter === "official" ? "Official only" : "All prompts";
+
+  React.useEffect(() => {
+    setAgentQuery(props.agentFilter === allAgentsValue ? "" : selectedAgentLabel);
+  }, [props.agentFilter, selectedAgentLabel, allAgentsValue]);
+
+  const filteredAgentOptions = React.useMemo(() => {
+    const query = agentQuery.trim().toLowerCase();
+    const allOption = props.agents[0];
+    const remainder = props.agents.slice(1);
+
+    if (!query) return props.agents;
+
+    const filtered = remainder.filter((agent) => agent.label.toLowerCase().includes(query));
+    return allOption ? [allOption, ...filtered] : filtered;
+  }, [agentQuery, props.agents]);
 
   return (
     <section className="prompt-toolbar" aria-label="Prompt filters">
@@ -60,18 +79,28 @@ export default function PromptToolbar(props: Props) {
         ))}
       </Dropdown>
 
-      <Dropdown
+      <Combobox
         className="prompt-toolbar-select"
+        freeform={false}
+        placeholder="All agents"
         selectedOptions={[props.agentFilter]}
-        value={selectedAgentLabel}
-        onOptionSelect={(_, data) => props.onAgentChange(data.optionValue ?? props.agents[0]?.value ?? "all")}
+        value={agentQuery}
+        onChange={(event) => {
+          setAgentQuery((event.target as HTMLInputElement).value);
+        }}
+        onOptionSelect={(_, data) => {
+          const nextValue = data.optionValue ?? allAgentsValue;
+          const nextLabel = props.agents.find((agent) => agent.value === nextValue)?.label ?? "All agents";
+          props.onAgentChange(nextValue);
+          setAgentQuery(nextValue === allAgentsValue ? "" : nextLabel);
+        }}
       >
-        {props.agents.map((agent) => (
+        {filteredAgentOptions.map((agent) => (
           <Option key={agent.value} value={agent.value}>
             {agent.label}
           </Option>
         ))}
-      </Dropdown>
+      </Combobox>
 
       <Dropdown
         className="prompt-toolbar-select"
