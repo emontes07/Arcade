@@ -50,6 +50,7 @@ export type PromptRecord = {
   createdByUpn: string;
   createdByName: string;
   voteCount?: number;
+  arcadeId?: string;
 
   createdAt: string;
 };

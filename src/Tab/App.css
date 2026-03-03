@@ -318,7 +318,7 @@ body[data-app-theme="dark"] .usecase-desc {
 
 .prompt-toolbar {
   display: grid;
-  grid-template-columns: 2fr 1fr 1fr 1fr 1fr;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
   gap: 10px;
   align-items: end;
   width: 100%;
@@ -334,6 +334,8 @@ body[data-app-theme="dark"] .usecase-desc {
   min-width: 0;
   width: 100%;
   max-width: 100%;
+  grid-column: 1 / 5;
+  grid-row: 2;
 }
 
 .prompt-toolbar-select {
@@ -350,13 +352,13 @@ body[data-app-theme="dark"] .usecase-desc {
 }
 
 .prompt-toolbar-actions {
-  grid-column: 1 / -1;
+  grid-column: 5 / 6;
   grid-row: 2;
   display: flex;
   gap: 10px;
-  justify-content: flex-start;
+  justify-content: flex-end;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   min-width: 0;
 }
 
@@ -651,6 +653,10 @@ body[data-app-theme="dark"] .usecase-desc {
   color: #a4262c;
 }
 
+.prompt-details-warning {
+  color: #a4262c;
+}
+
 .prompt-attachments-panel {
   display: grid;
   gap: 10px;
@@ -761,6 +767,8 @@ body[data-app-theme="dark"] .usecase-desc {
   .prompt-toolbar-actions {
     grid-column: 1 / -1;
     grid-row: auto;
+    justify-content: flex-start;
+    flex-wrap: wrap;
   }
 }
 

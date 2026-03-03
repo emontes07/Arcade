@@ -20,6 +20,7 @@ import defaultPromptImage from "../../assets/prompt-default.png";
 type Props = {
   open: boolean;
   prompt: PromptRecord | null;
+  dataProviderMode?: "local" | "sharepoint" | "unknown";
   defaultPromptImageUrl?: string;
   appIcons?: Record<string, string>;
   onOpenChange: (open: boolean) => void;
@@ -113,6 +114,10 @@ function getApiError(payload: unknown): string {
   return "";
 }
 
+function isNumericPromptId(value: string): boolean {
+  return /^\d+$/.test((value || "").trim());
+}
+
 async function fetchAttachments(promptId: string): Promise<AttachmentRecord[]> {
   const response = await fetch(`/api/prompts/${encodeURIComponent(promptId)}/attachments`);
   const payload = (await response.json().catch(() => null)) as AttachmentRecord[] | { error?: string } | null;
@@ -189,8 +194,18 @@ export default function PromptDetailsDialog(props: Props) {
   const [isSubmittingComment, setIsSubmittingComment] = React.useState(false);
 
   const prompt = props.prompt;
+  const isInvalidSharePointPromptId =
+    props.dataProviderMode === "sharepoint" && !!prompt && !isNumericPromptId(prompt.id);
+  const sharePointPromptIdMessage = "This prompt is not backed by SharePoint. Refresh or re-create it.";
+
   React.useEffect(() => {
     if (!props.open || !prompt) return;
+    if (isInvalidSharePointPromptId) {
+      setAttachments([]);
+      setAttachmentsError(null);
+      setAttachmentsLoading(false);
+      return;
+    }
     let isActive = true;
 
     setAttachmentsLoading(true);
@@ -213,7 +228,7 @@ export default function PromptDetailsDialog(props: Props) {
     return () => {
       isActive = false;
     };
-  }, [props.open, prompt?.id]);
+  }, [props.open, prompt?.id, isInvalidSharePointPromptId]);
 
   const loadInitialComments = React.useCallback(async () => {
     if (!prompt) return;
@@ -236,13 +251,24 @@ export default function PromptDetailsDialog(props: Props) {
   React.useEffect(() => {
     if (!props.open || !prompt) return;
     setCommentText("");
+    if (isInvalidSharePointPromptId) {
+      setComments([]);
+      setCommentsError(null);
+      setNextCommentsSkip(null);
+      setCommentsLoading(false);
+      return;
+    }
     loadInitialComments();
-  }, [props.open, prompt, loadInitialComments]);
+  }, [props.open, prompt, loadInitialComments, isInvalidSharePointPromptId]);
 
   async function onAttachmentChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file || !prompt) return;
+    if (isInvalidSharePointPromptId) {
+      setAttachmentsError(sharePointPromptIdMessage);
+      return;
+    }
 
     setIsUploadingAttachment(true);
     setAttachmentsError(null);
@@ -277,6 +303,10 @@ export default function PromptDetailsDialog(props: Props) {
 
   async function onSubmitComment() {
     if (!prompt) return;
+    if (isInvalidSharePointPromptId) {
+      setCommentsError(sharePointPromptIdMessage);
+      return;
+    }
     const text = commentText.trim();
     if (!text) {
       setCommentsError("Comment text is required.");
@@ -319,6 +349,10 @@ export default function PromptDetailsDialog(props: Props) {
 
   async function onLoadMoreComments() {
     if (!prompt || nextCommentsSkip === null || commentsLoadingMore) return;
+    if (isInvalidSharePointPromptId) {
+      setCommentsError(sharePointPromptIdMessage);
+      return;
+    }
     setCommentsLoadingMore(true);
     setCommentsError(null);
 
@@ -439,7 +473,11 @@ export default function PromptDetailsDialog(props: Props) {
                     Actions
                   </Text>
                   <div className="prompt-inline-actions">
-                    <Button appearance="primary" onClick={() => props.onCopy(prompt)}>
+                    <Button
+                      appearance="primary"
+                      disabled={isInvalidSharePointPromptId}
+                      onClick={() => props.onCopy(prompt)}
+                    >
                       Copy
                     </Button>
                     <Button appearance="secondary" onClick={() => props.onShare(prompt)}>
@@ -451,7 +489,7 @@ export default function PromptDetailsDialog(props: Props) {
                     {props.isAdmin && (
                       <Button
                         appearance="secondary"
-                        disabled={props.isOfficialToggleLoading}
+                        disabled={props.isOfficialToggleLoading || isInvalidSharePointPromptId}
                         onClick={() => props.onToggleOfficial(prompt, !prompt.isOfficial)}
                       >
                         {props.isOfficialToggleLoading
@@ -462,14 +500,27 @@ export default function PromptDetailsDialog(props: Props) {
                       </Button>
                     )}
                     {canManage && (
-                      <Button appearance="secondary" onClick={() => props.onEdit(prompt)}>
+                      <Button
+                        appearance="secondary"
+                        disabled={isInvalidSharePointPromptId}
+                        onClick={() => props.onEdit(prompt)}
+                      >
                         Edit
                       </Button>
                     )}
                     {canManage && (
-                      <Button appearance="secondary" onClick={() => props.onDelete(prompt)}>
+                      <Button
+                        appearance="secondary"
+                        disabled={isInvalidSharePointPromptId}
+                        onClick={() => props.onDelete(prompt)}
+                      >
                         Delete
                       </Button>
+                    )}
+                    {isInvalidSharePointPromptId && (
+                      <Text size={200} className="prompt-details-warning">
+                        {sharePointPromptIdMessage}
+                      </Text>
                     )}
                   </div>
                 </section>
@@ -489,7 +540,7 @@ export default function PromptDetailsDialog(props: Props) {
                     <Button
                       appearance="secondary"
                       onClick={() => fileInputRef.current?.click()}
-                      disabled={isUploadingAttachment}
+                      disabled={isUploadingAttachment || isInvalidSharePointPromptId}
                     >
                       {isUploadingAttachment ? "Uploading..." : "Add attachment"}
                     </Button>
@@ -591,7 +642,11 @@ export default function PromptDetailsDialog(props: Props) {
                         onChange={(_, data) => setCommentText(data.value)}
                         placeholder="Leave a comment"
                       />
-                      <Button appearance="primary" onClick={onSubmitComment} disabled={isSubmittingComment || !commentText.trim()}>
+                      <Button
+                        appearance="primary"
+                        onClick={onSubmitComment}
+                        disabled={isSubmittingComment || !commentText.trim() || isInvalidSharePointPromptId}
+                      >
                         {isSubmittingComment ? "Posting..." : "Leave Comment"}
                       </Button>
                     </div>

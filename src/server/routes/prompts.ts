@@ -17,6 +17,9 @@ const ALLOWED_ATTACHMENT_TYPES = new Set(["application/pdf"]);
 const PROMPTS_JSON_LIMIT = "150mb";
 const SHAREPOINT_ATTACHMENTS_LIBRARY = "Attachments";
 const SHAREPOINT_ATTACHMENT_URLS_FIELD = "AttachmentUrls";
+const SHAREPOINT_ITEM_ID_PATTERN = /^\d+$/;
+const INVALID_SHAREPOINT_ID_MESSAGE =
+  "Invalid SharePoint item id. This prompt is not backed by SharePoint.";
 const uploadsDir = path.join(process.cwd(), "dist", "uploads");
 const attachmentsIndexPath = path.join(uploadsDir, "attachments.json");
 const commentsIndexPath = path.join(uploadsDir, "comments.json");
@@ -426,6 +429,29 @@ export function registerPromptsRoutes(ex: any) {
     return maybe.code === "NOT_FOUND" || (maybe.message || "").toLowerCase().includes("not found");
   }
 
+  function isInvalidSharePointItemId(promptId: string): boolean {
+    return !SHAREPOINT_ITEM_ID_PATTERN.test(promptId);
+  }
+
+  function guardSharePointPromptId(
+    req: express.Request,
+    res: express.Response,
+    promptId: string,
+    routeName: string
+  ): boolean {
+    if (providerMode !== "sharepoint") return true;
+    if (!isInvalidSharePointItemId(promptId)) return true;
+
+    console.warn("[prompts] invalid sharepoint item id", {
+      route: routeName,
+      promptId,
+      method: req.method,
+      path: req.originalUrl || req.path,
+    });
+    res.status(400).json({ error: INVALID_SHAREPOINT_ID_MESSAGE });
+    return false;
+  }
+
   function isMissingIsOfficialFieldError(error: unknown): boolean {
     if (!error || typeof error !== "object") return false;
     const maybe = error as { code?: string; message?: string };
@@ -626,6 +652,9 @@ export function registerPromptsRoutes(ex: any) {
     if (!promptId) {
       return res.status(400).json({ error: "Missing prompt id" });
     }
+    if (!guardSharePointPromptId(req, res, promptId, "updatePrompt")) {
+      return;
+    }
 
     const current = await provider.getPromptById(promptId);
     if (!current) {
@@ -697,6 +726,9 @@ export function registerPromptsRoutes(ex: any) {
     if (!promptId) {
       return res.status(400).json({ error: "Missing prompt id" });
     }
+    if (!guardSharePointPromptId(req, res, promptId, "toggleOfficial")) {
+      return;
+    }
 
     if (!isAdminRequest(req)) {
       return res.status(403).json({ error: "Access denied" });
@@ -742,6 +774,9 @@ export function registerPromptsRoutes(ex: any) {
     if (!promptId) {
       return res.status(400).json({ error: "Missing prompt id" });
     }
+    if (!guardSharePointPromptId(req, res, promptId, "deletePrompt")) {
+      return;
+    }
 
     try {
       await provider.deletePrompt(promptId);
@@ -765,6 +800,9 @@ export function registerPromptsRoutes(ex: any) {
 
     if (!promptId) {
       return res.status(400).json({ error: "Missing prompt id" });
+    }
+    if (!guardSharePointPromptId(req, res, promptId, "votePrompt")) {
+      return;
     }
 
     if (!voterUpn) {
@@ -793,6 +831,9 @@ export function registerPromptsRoutes(ex: any) {
     if (!promptId) {
       return res.status(400).json({ error: "Missing prompt id" });
     }
+    if (!guardSharePointPromptId(req, res, promptId, "incrementUsage")) {
+      return;
+    }
 
     try {
       await provider.incrementUsage(promptId);
@@ -816,6 +857,9 @@ export function registerPromptsRoutes(ex: any) {
     if (!promptId) {
       return res.status(400).json({ error: "Missing prompt id" });
     }
+    if (!guardSharePointPromptId(req, res, promptId, "listAttachments")) {
+      return;
+    }
 
     if (providerMode === "sharepoint") {
       try {
@@ -838,6 +882,9 @@ export function registerPromptsRoutes(ex: any) {
     const promptId = toNonEmptyString(req.params.id);
     if (!promptId) {
       return res.status(400).json({ error: "Missing prompt id" });
+    }
+    if (!guardSharePointPromptId(req, res, promptId, "uploadAttachment")) {
+      return;
     }
 
     const middleware = providerMode === "sharepoint" ? uploadSharePoint.single("file") : uploadLocal.single("file");
@@ -924,6 +971,9 @@ export function registerPromptsRoutes(ex: any) {
     if (!promptId) {
       return res.status(400).json({ error: "Missing prompt id" });
     }
+    if (!guardSharePointPromptId(req, res, promptId, "listComments")) {
+      return;
+    }
 
     if (!(await promptExists(promptId))) {
       return res.status(404).json({ error: "Prompt not found" });
@@ -947,6 +997,9 @@ export function registerPromptsRoutes(ex: any) {
     const promptId = toNonEmptyString(req.params.id);
     if (!promptId) {
       return res.status(400).json({ error: "Missing prompt id" });
+    }
+    if (!guardSharePointPromptId(req, res, promptId, "createComment")) {
+      return;
     }
 
     if (!(await promptExists(promptId))) {

@@ -179,6 +179,10 @@ function isUserCanceledShare(error: unknown): boolean {
   return message.includes("abort") || message.includes("cancel");
 }
 
+function isNumericPromptId(value: string): boolean {
+  return /^\d+$/.test((value || "").trim());
+}
+
 export default function PromptsPage() {
   const preferences = React.useMemo(loadPreferences, []);
   const currentUser = useCurrentUser();
@@ -369,6 +373,12 @@ export default function PromptsPage() {
   }
 
   async function copyPrompt(prompt: PromptRecord) {
+    if (dataProviderMode === "sharepoint" && !isNumericPromptId(prompt.id)) {
+      setStatusMessage("This prompt is not backed by SharePoint. Refresh or re-create it.");
+      setStatusIntent("error");
+      return;
+    }
+
     const copied = await copyToClipboard(prompt.text);
     if (!copied) {
       setStatusMessage("Clipboard is unavailable in this context.");
@@ -480,6 +490,12 @@ export default function PromptsPage() {
   }
 
   function upvote(prompt: PromptRecord) {
+    if (dataProviderMode === "sharepoint" && !isNumericPromptId(prompt.id)) {
+      setStatusMessage("This prompt is not backed by SharePoint. Refresh or re-create it.");
+      setStatusIntent("error");
+      return;
+    }
+
     void (async () => {
       try {
         const response = await fetch(`/api/prompts/${encodeURIComponent(prompt.id)}/vote`, {
@@ -615,6 +631,11 @@ export default function PromptsPage() {
       setStatusIntent("error");
       return;
     }
+    if (dataProviderMode === "sharepoint" && !isNumericPromptId(prompt.id)) {
+      setStatusMessage("This prompt is not backed by SharePoint. Refresh or re-create it.");
+      setStatusIntent("error");
+      return;
+    }
 
     setOfficialTogglePromptId(prompt.id);
     try {
@@ -739,6 +760,11 @@ export default function PromptsPage() {
       setStatusIntent("error");
       return;
     }
+    if (dataProviderMode === "sharepoint" && !isNumericPromptId(prompt.id)) {
+      setStatusMessage("This prompt is not backed by SharePoint. Refresh or re-create it.");
+      setStatusIntent("error");
+      return;
+    }
 
     setSubmitMode("edit");
     setEditingPromptId(prompt.id);
@@ -758,6 +784,11 @@ export default function PromptsPage() {
   async function onDeletePrompt(prompt: PromptRecord) {
     if (!isPromptOwner(prompt, currentUser.upn)) {
       setStatusMessage("Only the prompt owner can delete this prompt.");
+      setStatusIntent("error");
+      return;
+    }
+    if (dataProviderMode === "sharepoint" && !isNumericPromptId(prompt.id)) {
+      setStatusMessage("This prompt is not backed by SharePoint. Refresh or re-create it.");
       setStatusIntent("error");
       return;
     }
@@ -1076,6 +1107,7 @@ export default function PromptsPage() {
       <PromptDetailsDialog
         open={!!selectedPrompt}
         prompt={selectedPrompt}
+        dataProviderMode={dataProviderMode}
         defaultPromptImageUrl={appSettings.defaultPromptImageUrl}
         appIcons={appSettings.appIcons}
         onOpenChange={(open) => {

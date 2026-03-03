@@ -21,6 +21,7 @@ type ParsedDataUrl = {
 const ATTACHMENTS_LIBRARY_NAME = "Attachments";
 const ATTACHMENT_URLS_FIELD = "AttachmentUrls";
 const OFFICIAL_FIELDS = ["Is_x0020_Official", "IsOfficial"] as const;
+const SHAREPOINT_ITEM_ID_PATTERN = /^\d+$/;
 const OFFICIAL_FIELD_MISSING_MESSAGE =
   "Official field missing. Expected Is_x0020_Official or IsOfficial.";
 const MAX_HERO_IMAGE_BYTES = 1_500_000;
@@ -174,6 +175,17 @@ function sanitizeFieldValue(value: unknown): string {
 
 function itemIdValue(item: SharePointItem): string {
   return toText(item.id);
+}
+
+function ensureSharePointItemId(id: string, routeLabel: string): string {
+  const trimmed = toText(id);
+  if (!SHAREPOINT_ITEM_ID_PATTERN.test(trimmed)) {
+    throw makeProviderError(
+      `Invalid SharePoint item id. This prompt is not backed by SharePoint. (${routeLabel})`,
+      "INVALID_SHAREPOINT_ITEM_ID"
+    );
+  }
+  return trimmed;
 }
 
 function isNotFoundGraphError(error: unknown): boolean {
@@ -347,6 +359,7 @@ function attachmentFromUrl(
 function toPrompt(item: SharePointItem): PromptRecord {
   const fields = (item.fields || {}) as Record<string, unknown>;
   const id = itemIdValue(item);
+  const arcadeId = toText(fields.ArcadeId) || undefined;
   const title = toText(fields.Title);
   const promptText = toText(fields.PromptText);
   const app = toText(fields.App) || "General";
@@ -387,6 +400,7 @@ function toPrompt(item: SharePointItem): PromptRecord {
     coverImageUrl,
     coverImageSelected: !!coverImageUrl,
     attachments,
+    arcadeId,
     createdAt,
     updatedAt,
   };
@@ -452,8 +466,7 @@ export class SharePointDataProvider implements IDataProvider {
   }
 
   private async getItemByIdOrNull(id: string): Promise<SharePointItem | null> {
-    const itemId = toText(id);
-    if (!itemId) return null;
+    const itemId = ensureSharePointItemId(id, "getPromptById");
     const { siteId, listId } = await this.getGraphContext();
 
     try {
@@ -488,7 +501,7 @@ export class SharePointDataProvider implements IDataProvider {
       UpvoteCount: 0,
       UsageCount: 0,
       VotersUpn: "",
-      ArcadeId: sanitizeFieldValue(prompt.id || ""),
+      ArcadeId: sanitizeFieldValue(prompt.arcadeId || prompt.id || ""),
       HeroImageUrl: safeCoverImageUrl,
       AttachmentUrls: "[]",
     };
@@ -554,6 +567,17 @@ export class SharePointDataProvider implements IDataProvider {
       const items = Array.isArray(payload?.value) ? payload.value : [];
       return items
         .map((item) => toPrompt(item))
+        .filter((prompt) => {
+          const valid = SHAREPOINT_ITEM_ID_PATTERN.test(toText(prompt.id));
+          if (!valid) {
+            console.warn("[sharepoint] skipping prompt with non-numeric list item id", {
+              id: prompt.id,
+              title: prompt.title,
+              arcadeId: prompt.arcadeId,
+            });
+          }
+          return valid;
+        })
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.updatedAt.localeCompare(a.updatedAt));
     } catch (error) {
       if (hasProviderCode(error)) throw error;
@@ -667,6 +691,7 @@ export class SharePointDataProvider implements IDataProvider {
   }
 
   async updatePrompt(id: string, patch: Partial<Prompt>): Promise<void> {
+    const itemId = ensureSharePointItemId(id, "updatePrompt");
     const current = await this.getPromptById(id);
     if (!current) throw makeNotFoundError();
 
@@ -711,7 +736,7 @@ export class SharePointDataProvider implements IDataProvider {
           const uploadedHeroUrl = await this.uploadPromptHeroDataUrlAsFile(
             siteId,
             driveId,
-            id,
+            itemId,
             coverImageUrl
           );
           fieldsPatch.HeroImageUrl = uploadedHeroUrl || "";
@@ -722,7 +747,7 @@ export class SharePointDataProvider implements IDataProvider {
         fieldsPatch.HeroImageUrl = "";
       }
 
-      await graphFetch(`/sites/${siteId}/lists/${listId}/items/${encodeURIComponent(id)}/fields`, {
+      await graphFetch(`/sites/${siteId}/lists/${listId}/items/${encodeURIComponent(itemId)}/fields`, {
         method: "PATCH",
         body: JSON.stringify(fieldsPatch),
       });
@@ -737,8 +762,7 @@ export class SharePointDataProvider implements IDataProvider {
   }
 
   async deletePrompt(id: string): Promise<void> {
-    const itemId = toText(id);
-    if (!itemId) throw makeNotFoundError();
+    const itemId = ensureSharePointItemId(id, "deletePrompt");
 
     const { siteId, listId } = await this.getGraphContext();
     try {
@@ -752,6 +776,7 @@ export class SharePointDataProvider implements IDataProvider {
   }
 
   async upvotePrompt(id: string, userUpn: string): Promise<void> {
+    const itemId = ensureSharePointItemId(id, "upvotePrompt");
     const prompt = await this.getPromptById(id);
     if (!prompt) throw makeNotFoundError();
 
@@ -769,7 +794,7 @@ export class SharePointDataProvider implements IDataProvider {
 
     const { siteId, listId } = await this.getGraphContext();
     try {
-      await graphFetch(`/sites/${siteId}/lists/${listId}/items/${encodeURIComponent(id)}/fields`, {
+      await graphFetch(`/sites/${siteId}/lists/${listId}/items/${encodeURIComponent(itemId)}/fields`, {
         method: "PATCH",
         body: JSON.stringify({
           UpvoteCount: nextVotes,
@@ -784,13 +809,14 @@ export class SharePointDataProvider implements IDataProvider {
   }
 
   async incrementUsage(id: string): Promise<void> {
+    const itemId = ensureSharePointItemId(id, "incrementUsage");
     const prompt = await this.getPromptById(id);
     if (!prompt) throw makeNotFoundError();
 
     const nextUsage = Math.max(0, toInt(prompt.usage, 0) + 1);
     const { siteId, listId } = await this.getGraphContext();
     try {
-      await graphFetch(`/sites/${siteId}/lists/${listId}/items/${encodeURIComponent(id)}/fields`, {
+      await graphFetch(`/sites/${siteId}/lists/${listId}/items/${encodeURIComponent(itemId)}/fields`, {
         method: "PATCH",
         body: JSON.stringify({
           UsageCount: nextUsage,
