@@ -18,12 +18,23 @@ type ParsedDataUrl = {
   buffer: Buffer;
 };
 
+type PromptFieldLookup = {
+  byName: Map<string, string>;
+  byInternal: Map<string, string>;
+  byCanonical: Map<string, string>;
+  expiresAt: number;
+};
+
 const ATTACHMENTS_LIBRARY_NAME = "Attachments";
 const ATTACHMENT_URLS_FIELD = "AttachmentUrls";
 const OFFICIAL_FIELDS = ["Is_x0020_Official", "IsOfficial"] as const;
+const AGENT_ID_FIELD_ALIASES = ["AgentId", "Agent Id", "AgentID", "Agent_x0020_Id"] as const;
+const AGENT_NAME_FIELD_ALIASES = ["AgentName", "Agent Name", "Agent_x0020_Name"] as const;
+const AGENT_URL_FIELD_ALIASES = ["AgentUrl", "Agent URL", "Agent_x0020_Url"] as const;
 const SHAREPOINT_ITEM_ID_PATTERN = /^\d+$/;
 const OFFICIAL_FIELD_MISSING_MESSAGE =
   "Official field missing. Expected Is_x0020_Official or IsOfficial.";
+const FIELD_LOOKUP_TTL_MS = 10 * 60 * 1000;
 const MAX_HERO_IMAGE_BYTES = 1_500_000;
 const ALLOWED_HERO_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp"]);
 const HERO_IMAGE_TOO_LARGE_MESSAGE = "Cover image too large (max 1.5MB). Please choose a smaller image.";
@@ -243,22 +254,74 @@ function resolveOfficialFieldValue(fields: Record<string, unknown>): boolean {
   return false;
 }
 
+function getFieldValueByAliases(fields: Record<string, unknown>, aliases: readonly string[]): unknown {
+  for (const alias of aliases) {
+    if (Object.prototype.hasOwnProperty.call(fields, alias)) {
+      return fields[alias];
+    }
+  }
+
+  const lowerMap = new Map<string, unknown>();
+  const canonicalMap = new Map<string, unknown>();
+  for (const [key, value] of Object.entries(fields)) {
+    lowerMap.set(normalizeKey(key), value);
+    canonicalMap.set(normalizeFieldAlias(key), value);
+  }
+
+  for (const alias of aliases) {
+    const exact = normalizeKey(alias);
+    if (lowerMap.has(exact)) return lowerMap.get(exact);
+    const canonical = normalizeFieldAlias(alias);
+    if (canonicalMap.has(canonical)) return canonicalMap.get(canonical);
+  }
+
+  return undefined;
+}
+
 function normalizeKey(value: string): string {
   return value.trim().toLowerCase();
 }
 
-function hasColumnName(column: Record<string, unknown>, name: string): boolean {
-  const target = normalizeKey(name);
-  const candidates = [
-    toText(column.name),
-    toText(column.internalName),
-    toText(column.staticName),
-    toText(column.displayName),
-  ]
-    .map((candidate) => normalizeKey(candidate))
-    .filter(Boolean);
+function normalizeFieldAlias(value: string): string {
+  return normalizeKey(value).replace(/[^a-z0-9]/g, "");
+}
 
-  return candidates.includes(target);
+function parseUnrecognizedFieldName(error: unknown): string | null {
+  if (!error || typeof error !== "object") return null;
+  const graphError = error as GraphError;
+  const fragments: string[] = [];
+
+  if (typeof graphError.graphMessage === "string") fragments.push(graphError.graphMessage);
+  if (typeof graphError.message === "string") fragments.push(graphError.message);
+  if (typeof graphError.responseBody === "string") {
+    fragments.push(graphError.responseBody);
+  } else if (graphError.responseBody && typeof graphError.responseBody === "object") {
+    fragments.push(JSON.stringify(graphError.responseBody));
+  }
+
+  const text = fragments.join(" ");
+  const match = text.match(/Field ['"]([^'"]+)['"] is not recognized/i);
+  return match?.[1]?.trim() || null;
+}
+
+function findResolvedFieldInLookup(
+  lookup: PromptFieldLookup,
+  candidates: readonly string[]
+): string | null {
+  for (const candidate of candidates) {
+    const exact = normalizeKey(candidate);
+    if (lookup.byInternal.has(exact)) {
+      return lookup.byInternal.get(exact) || null;
+    }
+    if (lookup.byName.has(exact)) {
+      return lookup.byName.get(exact) || null;
+    }
+    const canonical = normalizeFieldAlias(candidate);
+    if (lookup.byCanonical.has(canonical)) {
+      return lookup.byCanonical.get(canonical) || null;
+    }
+  }
+  return null;
 }
 
 function sanitizeFileName(originalName: string): string {
@@ -363,9 +426,9 @@ function toPrompt(item: SharePointItem): PromptRecord {
   const title = toText(fields.Title);
   const promptText = toText(fields.PromptText);
   const app = toText(fields.App) || "General";
-  const agentId = toText(fields.AgentId) || undefined;
-  const agentName = toText(fields.AgentName) || undefined;
-  const agentUrl = toText(fields.AgentUrl) || undefined;
+  const agentId = toText(getFieldValueByAliases(fields, AGENT_ID_FIELD_ALIASES)) || undefined;
+  const agentName = toText(getFieldValueByAliases(fields, AGENT_NAME_FIELD_ALIASES)) || undefined;
+  const agentUrl = toText(getFieldValueByAliases(fields, AGENT_URL_FIELD_ALIASES)) || undefined;
   const team = toText(fields.Department) || "General";
   const tags = parseTags(fields.Tags);
   const createdByUpn = toText(fields.CreatedByUpn) || "unknown@unknown";
@@ -414,8 +477,8 @@ function toPrompt(item: SharePointItem): PromptRecord {
 
 export class SharePointDataProvider implements IDataProvider {
   private readonly listTitle: string;
-  private officialFieldInternalName: string | null | undefined;
-  private officialFieldResolutionPromise: Promise<string | null> | null = null;
+  private promptFieldLookup: PromptFieldLookup | null = null;
+  private promptFieldLookupPromise: Promise<PromptFieldLookup> | null = null;
 
   constructor() {
     this.listTitle = toText(process.env.SHAREPOINT_PROMPTS_LIST) || "Prompts";
@@ -436,39 +499,101 @@ export class SharePointDataProvider implements IDataProvider {
     return { siteId, listId };
   }
 
-  private async resolveOfficialFieldInternalName(): Promise<string | null> {
-    if (typeof this.officialFieldInternalName !== "undefined") {
-      return this.officialFieldInternalName;
+  private async getPromptFieldLookup(forceRefresh = false): Promise<PromptFieldLookup> {
+    const now = Date.now();
+    if (!forceRefresh && this.promptFieldLookup && this.promptFieldLookup.expiresAt > now) {
+      return this.promptFieldLookup;
     }
 
-    if (this.officialFieldResolutionPromise) {
-      return this.officialFieldResolutionPromise;
+    if (this.promptFieldLookupPromise) {
+      return this.promptFieldLookupPromise;
     }
 
-    this.officialFieldResolutionPromise = (async () => {
+    this.promptFieldLookupPromise = (async () => {
       const { siteId, listId } = await this.getGraphContext();
       const payload = (await graphFetch(
-        `/sites/${siteId}/lists/${listId}/columns?$top=200`
+        `/sites/${siteId}/lists/${listId}/columns?$top=500`
       )) as { value?: Record<string, unknown>[] } | null;
       const columns = Array.isArray(payload?.value) ? payload.value : [];
 
-      for (const preferredName of OFFICIAL_FIELDS) {
-        const match = columns.find((column) => hasColumnName(column, preferredName));
-        if (match) {
-          const resolved = toText(match.name) || toText(match.internalName) || preferredName;
-          this.officialFieldInternalName = resolved;
-          return resolved;
+      const byName = new Map<string, string>();
+      const byInternal = new Map<string, string>();
+      const byCanonical = new Map<string, string>();
+
+      const registerAlias = (alias: string, internalName: string): void => {
+        const normalized = normalizeKey(alias);
+        const canonical = normalizeFieldAlias(alias);
+        if (normalized && !byName.has(normalized)) {
+          byName.set(normalized, internalName);
+        }
+        if (canonical && !byCanonical.has(canonical)) {
+          byCanonical.set(canonical, internalName);
+        }
+      };
+
+      for (const column of columns) {
+        const internalName = toText(column.name) || toText(column.internalName) || toText(column.staticName);
+        if (!internalName) continue;
+
+        const internalKey = normalizeKey(internalName);
+        if (internalKey && !byInternal.has(internalKey)) {
+          byInternal.set(internalKey, internalName);
+        }
+
+        const aliases = [
+          toText(column.displayName),
+          toText(column.name),
+          toText(column.internalName),
+          toText(column.staticName),
+        ].filter(Boolean);
+        for (const alias of aliases) {
+          registerAlias(alias, internalName);
         }
       }
 
-      this.officialFieldInternalName = null;
-      return null;
+      const lookup: PromptFieldLookup = {
+        byName,
+        byInternal,
+        byCanonical,
+        expiresAt: now + FIELD_LOOKUP_TTL_MS,
+      };
+      this.promptFieldLookup = lookup;
+      return lookup;
     })()
       .finally(() => {
-        this.officialFieldResolutionPromise = null;
+        this.promptFieldLookupPromise = null;
       });
 
-    return this.officialFieldResolutionPromise;
+    return this.promptFieldLookupPromise;
+  }
+
+  private async resolvePromptFieldInternalName(candidates: readonly string[]): Promise<string | null> {
+    if (!candidates.length) return null;
+    const cachedLookup = await this.getPromptFieldLookup();
+    const cachedMatch = findResolvedFieldInLookup(cachedLookup, candidates);
+    if (cachedMatch) return cachedMatch;
+
+    const refreshedLookup = await this.getPromptFieldLookup(true);
+    return findResolvedFieldInLookup(refreshedLookup, candidates);
+  }
+
+  private async resolveOfficialFieldInternalName(): Promise<string | null> {
+    return this.resolvePromptFieldInternalName(OFFICIAL_FIELDS);
+  }
+
+  private async setOptionalPromptField(
+    fields: Record<string, unknown>,
+    preferredLabel: string,
+    aliases: readonly string[],
+    value: unknown
+  ): Promise<void> {
+    const resolved = await this.resolvePromptFieldInternalName(aliases);
+    if (!resolved) {
+      // eslint-disable-next-line no-console
+      console.warn(`[sharepoint] field missing: ${preferredLabel}`);
+      return;
+    }
+    fields[resolved] = value;
   }
 
   private async getItemByIdOrNull(id: string): Promise<SharePointItem | null> {
@@ -498,9 +623,6 @@ export class SharePointDataProvider implements IDataProvider {
       Title: sanitizeFieldValue(prompt.title),
       PromptText: sanitizeFieldValue(prompt.promptText || prompt.text || ""),
       App: sanitizeFieldValue(prompt.app),
-      AgentId: sanitizeFieldValue(prompt.agentId || ""),
-      AgentName: sanitizeFieldValue(prompt.agentName || ""),
-      AgentUrl: sanitizeFieldValue(prompt.agentUrl || ""),
       Department: sanitizeFieldValue(prompt.team),
       Tags: sanitizeFieldValue(joinTags(prompt.tags || [])),
       CreatedByUpn: sanitizeFieldValue(prompt.createdByUpn),
@@ -629,9 +751,29 @@ export class SharePointDataProvider implements IDataProvider {
     }
 
     try {
+      const createFields = this.toCreateFields(normalized, officialFieldInternalName);
+      await this.setOptionalPromptField(
+        createFields,
+        "AgentId",
+        AGENT_ID_FIELD_ALIASES,
+        sanitizeFieldValue(normalized.agentId || "")
+      );
+      await this.setOptionalPromptField(
+        createFields,
+        "AgentName",
+        AGENT_NAME_FIELD_ALIASES,
+        sanitizeFieldValue(normalized.agentName || "")
+      );
+      await this.setOptionalPromptField(
+        createFields,
+        "AgentUrl",
+        AGENT_URL_FIELD_ALIASES,
+        sanitizeFieldValue(normalized.agentUrl || "")
+      );
+
       const payload = (await graphFetch(`/sites/${siteId}/lists/${listId}/items`, {
         method: "POST",
-        body: JSON.stringify({ fields: this.toCreateFields(normalized, officialFieldInternalName) }),
+        body: JSON.stringify({ fields: createFields }),
       })) as SharePointItem | null;
 
       const createdId = payload ? itemIdValue(payload) : "";
@@ -695,6 +837,13 @@ export class SharePointDataProvider implements IDataProvider {
       if (isMissingIsOfficialFieldError(error)) {
         throw makeProviderError(OFFICIAL_FIELD_MISSING_MESSAGE, "MISSING_OFFICIAL_FIELD");
       }
+      const unknownField = parseUnrecognizedFieldName(error);
+      if (unknownField) {
+        throw makeProviderError(
+          `SharePoint schema mismatch: field ${unknownField} not found. Re-run provisioning or update schema mapping.`,
+          "SCHEMA_MISMATCH"
+        );
+      }
       throw makeProviderError(asGraphMessage(error));
     }
   }
@@ -723,9 +872,6 @@ export class SharePointDataProvider implements IDataProvider {
       fieldsPatch.PromptText = sanitizeFieldValue(merged.promptText || merged.text || "");
     }
     if (typeof patch.app === "string") fieldsPatch.App = sanitizeFieldValue(merged.app);
-    if (typeof patch.agentId === "string") fieldsPatch.AgentId = sanitizeFieldValue(merged.agentId || "");
-    if (typeof patch.agentName === "string") fieldsPatch.AgentName = sanitizeFieldValue(merged.agentName || "");
-    if (typeof patch.agentUrl === "string") fieldsPatch.AgentUrl = sanitizeFieldValue(merged.agentUrl || "");
     if (typeof patch.team === "string") fieldsPatch.Department = sanitizeFieldValue(merged.team);
     if (Array.isArray(patch.tags) || typeof patch.tags === "string") {
       fieldsPatch.Tags = sanitizeFieldValue(joinTags(merged.tags || []));
@@ -733,6 +879,31 @@ export class SharePointDataProvider implements IDataProvider {
 
     const { siteId, listId } = await this.getGraphContext();
     try {
+      if (typeof patch.agentId === "string") {
+        await this.setOptionalPromptField(
+          fieldsPatch,
+          "AgentId",
+          AGENT_ID_FIELD_ALIASES,
+          sanitizeFieldValue(merged.agentId || "")
+        );
+      }
+      if (typeof patch.agentName === "string") {
+        await this.setOptionalPromptField(
+          fieldsPatch,
+          "AgentName",
+          AGENT_NAME_FIELD_ALIASES,
+          sanitizeFieldValue(merged.agentName || "")
+        );
+      }
+      if (typeof patch.agentUrl === "string") {
+        await this.setOptionalPromptField(
+          fieldsPatch,
+          "AgentUrl",
+          AGENT_URL_FIELD_ALIASES,
+          sanitizeFieldValue(merged.agentUrl || "")
+        );
+      }
+
       if (typeof patch.isOfficial === "boolean") {
         const officialFieldKey = await this.resolveOfficialFieldInternalName();
         if (!officialFieldKey) {
@@ -767,6 +938,13 @@ export class SharePointDataProvider implements IDataProvider {
       if (isNotFoundGraphError(error)) throw makeNotFoundError();
       if (typeof patch.isOfficial === "boolean" && isMissingIsOfficialFieldError(error)) {
         throw makeProviderError(OFFICIAL_FIELD_MISSING_MESSAGE, "MISSING_OFFICIAL_FIELD");
+      }
+      const unknownField = parseUnrecognizedFieldName(error);
+      if (unknownField) {
+        throw makeProviderError(
+          `SharePoint schema mismatch: field ${unknownField} not found. Re-run provisioning or update schema mapping.`,
+          "SCHEMA_MISMATCH"
+        );
       }
       if (hasProviderCode(error)) throw error;
       throw makeProviderError(asGraphMessage(error));
