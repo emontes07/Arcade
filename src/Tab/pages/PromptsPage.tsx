@@ -8,6 +8,7 @@ import {
 import * as microsoftTeams from "@microsoft/teams-js";
 import { PromptPreferences, PromptRecord, PromptSort } from "../models/prompt";
 import { PROMPTS_SEED } from "../data/promptsSeed";
+import { getAllAgents as getAllLocalAgents } from "../data/agentsStore";
 import {
   addPrompt,
   deletePrompt as deletePromptFromStore,
@@ -30,12 +31,17 @@ import { normalizeLabel, normalizeTag, normalizeTags } from "../../data/taxonomy
 
 const PREFERENCES_KEY = "adoptionArcade.prompts.filters.v1";
 const ALL_APP_FILTER = "all";
+const ALL_AGENT_FILTER = "all";
 const OFFICIAL_FILTER_ALL = "all";
 const OFFICIAL_FILTER_OFFICIAL = "official";
 type OfficialFilter = typeof OFFICIAL_FILTER_ALL | typeof OFFICIAL_FILTER_OFFICIAL;
+type AgentOption = { id: string; name: string; agentUrl?: string };
 
 type SubmitForm = {
   app: string;
+  agentId: string;
+  agentName: string;
+  agentUrl: string;
   team: string;
   title: string;
   promptText: string;
@@ -48,6 +54,7 @@ type SubmitForm = {
 const DEFAULT_PREFS: PromptPreferences = {
   query: "",
   appFilter: ALL_APP_FILTER,
+  agentFilter: ALL_AGENT_FILTER,
   teamFilter: "All",
   officialFilter: OFFICIAL_FILTER_ALL,
   sortBy: "popular",
@@ -55,6 +62,9 @@ const DEFAULT_PREFS: PromptPreferences = {
 
 const EMPTY_SUBMIT_FORM: SubmitForm = {
   app: "",
+  agentId: "",
+  agentName: "",
+  agentUrl: "",
   team: "",
   title: "",
   promptText: "",
@@ -71,6 +81,34 @@ function normalize(value: string): string {
 function normalizeAppFilterValue(value: string): string {
   const normalized = normalizeLabel(value || "");
   return (normalized || "General").toLowerCase();
+}
+
+function normalizeAgentName(value: unknown): string {
+  return normalizeLabel(typeof value === "string" ? value : String(value ?? ""));
+}
+
+function normalizeAgentOptionList(input: unknown): AgentOption[] {
+  if (!Array.isArray(input)) return [];
+
+  const seen = new Set<string>();
+  const options: AgentOption[] = [];
+  for (const item of input) {
+    if (!item || typeof item !== "object") continue;
+    const record = item as { id?: unknown; name?: unknown; agentUrl?: unknown };
+    const id = (typeof record.id === "string" ? record.id : String(record.id ?? "")).trim();
+    const name = normalizeAgentName(record.name);
+    if (!id || !name) continue;
+    const key = id.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    options.push({
+      id,
+      name,
+      agentUrl: typeof record.agentUrl === "string" ? record.agentUrl.trim() : "",
+    });
+  }
+
+  return options.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }
 
 function isPromptOwner(prompt: PromptRecord, currentUserUpn: string): boolean {
@@ -107,6 +145,13 @@ function normalizePromptTagInputs(tags: unknown[]): string[] {
   );
 }
 
+function toAgentValue(apiValue: unknown, formValue: string): string | undefined {
+  const apiText = typeof apiValue === "string" ? apiValue.trim() : "";
+  if (apiText) return apiText;
+  const formText = (formValue || "").trim();
+  return formText || undefined;
+}
+
 function loadPreferences(): PromptPreferences {
   try {
     const raw = localStorage.getItem(PREFERENCES_KEY);
@@ -128,6 +173,7 @@ function loadPreferences(): PromptPreferences {
     return {
       query: typeof parsed.query === "string" ? parsed.query : "",
       appFilter,
+      agentFilter: typeof parsed.agentFilter === "string" ? parsed.agentFilter : ALL_AGENT_FILTER,
       teamFilter: typeof parsed.teamFilter === "string" ? parsed.teamFilter : "All",
       officialFilter,
       sortBy,
@@ -191,6 +237,7 @@ export default function PromptsPage() {
   const [query, setQuery] = React.useState(preferences.query);
   const [debouncedQuery, setDebouncedQuery] = React.useState(preferences.query);
   const [appFilter, setAppFilter] = React.useState(preferences.appFilter);
+  const [agentFilter, setAgentFilter] = React.useState(preferences.agentFilter);
   const [teamFilter, setTeamFilter] = React.useState(preferences.teamFilter);
   const [officialFilter, setOfficialFilter] = React.useState<OfficialFilter>(preferences.officialFilter);
   const [sortBy, setSortBy] = React.useState<PromptSort>(preferences.sortBy);
@@ -201,6 +248,7 @@ export default function PromptsPage() {
   const [statusIntent, setStatusIntent] = React.useState<"success" | "error">("success");
   const [dataProviderMode, setDataProviderMode] = React.useState<ProviderMode>("unknown");
   const [isAdmin, setIsAdmin] = React.useState(false);
+  const [agents, setAgents] = React.useState<AgentOption[]>([]);
   const [officialTogglePromptId, setOfficialTogglePromptId] = React.useState<string | null>(null);
   const [showSubmit, setShowSubmit] = React.useState(false);
   const [submitMode, setSubmitMode] = React.useState<"create" | "edit">("create");
@@ -242,6 +290,9 @@ export default function PromptsPage() {
         apiPrompt,
         {
           app: apiPrompt.app || "",
+          agentId: apiPrompt.agentId || "",
+          agentName: apiPrompt.agentName || "",
+          agentUrl: apiPrompt.agentUrl || "",
           team: apiPrompt.team || "",
           title: apiPrompt.title || "",
           promptText: apiPrompt.promptText || apiPrompt.text || "",
@@ -286,6 +337,40 @@ export default function PromptsPage() {
     void loadProviderMode();
     return () => {
       cancelled = true;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    let isActive = true;
+
+    async function loadAgentsForSelection() {
+      const localAgentOptions = getAllLocalAgents().map((agent) => ({
+        id: agent.id,
+        name: agent.name,
+        agentUrl: agent.agentUrl,
+      }));
+
+      try {
+        const response = await fetch("/api/agents");
+        if (!response.ok) {
+          if (isActive) {
+            setAgents(normalizeAgentOptionList(localAgentOptions));
+          }
+          return;
+        }
+        const payload = (await response.json().catch(() => null)) as unknown;
+        if (!isActive) return;
+        setAgents(normalizeAgentOptionList([...(Array.isArray(payload) ? payload : []), ...localAgentOptions]));
+      } catch {
+        if (isActive) {
+          setAgents(normalizeAgentOptionList(localAgentOptions));
+        }
+      }
+    }
+
+    void loadAgentsForSelection();
+    return () => {
+      isActive = false;
     };
   }, []);
 
@@ -360,9 +445,9 @@ export default function PromptsPage() {
   }, [query]);
 
   React.useEffect(() => {
-    const next: PromptPreferences = { query, appFilter, teamFilter, officialFilter, sortBy };
+    const next: PromptPreferences = { query, appFilter, agentFilter, teamFilter, officialFilter, sortBy };
     localStorage.setItem(PREFERENCES_KEY, JSON.stringify(next));
-  }, [query, appFilter, teamFilter, officialFilter, sortBy]);
+  }, [query, appFilter, agentFilter, teamFilter, officialFilter, sortBy]);
 
   React.useEffect(() => {
     if (!statusMessage) return;
@@ -402,10 +487,30 @@ export default function PromptsPage() {
     () => (dataProviderMode === "sharepoint" ? prompts.filter((prompt) => isNumericPromptId(prompt.id)) : prompts),
     [prompts, dataProviderMode]
   );
+  const agentFilterOptions = React.useMemo(() => {
+    const fromPrompts = promptsForDisplay
+      .map((prompt) => ({ id: (prompt.agentId || "").trim(), name: (prompt.agentName || "").trim() }))
+      .filter((agent) => !!agent.id && !!agent.name);
+    const merged = normalizeAgentOptionList([
+      ...agents,
+      ...fromPrompts,
+    ]);
+    return [
+      { value: ALL_AGENT_FILTER, label: "All agents" },
+      ...merged.map((agent) => ({ value: agent.id, label: agent.name })),
+    ];
+  }, [agents, promptsForDisplay]);
   const teams = React.useMemo(
     () => ["All", ...Array.from(new Set(promptsForDisplay.map((prompt) => prompt.team))).sort()],
     [promptsForDisplay]
   );
+  React.useEffect(() => {
+    if (agentFilter === ALL_AGENT_FILTER) return;
+    const exists = agentFilterOptions.some((agent) => agent.value === agentFilter);
+    if (!exists) {
+      setAgentFilter(ALL_AGENT_FILTER);
+    }
+  }, [agentFilter, agentFilterOptions]);
   const suggestedTags = React.useMemo(() => {
     const tags = promptsForDisplay.flatMap((prompt) => prompt.tags || []);
     return normalizeTags(tags).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
@@ -419,6 +524,10 @@ export default function PromptsPage() {
       items = items.filter((item) => normalizeAppFilterValue(item.app) === appFilter);
     }
 
+    if (agentFilter !== ALL_AGENT_FILTER) {
+      items = items.filter((item) => (item.agentId || "").trim() === agentFilter);
+    }
+
     if (teamFilter !== "All") {
       items = items.filter((item) => item.team === teamFilter);
     }
@@ -429,7 +538,15 @@ export default function PromptsPage() {
 
     if (q) {
       items = items.filter((item) =>
-        normalize([item.title, item.text, item.tags.join(" "), item.app, item.team, item.author].join(" ")).includes(q)
+        normalize([
+          item.title,
+          item.text,
+          item.tags.join(" "),
+          item.app,
+          item.team,
+          item.author,
+          item.agentName || "",
+        ].join(" ")).includes(q)
       );
     }
 
@@ -445,11 +562,12 @@ export default function PromptsPage() {
 
     items.sort((a, b) => b.usage - a.usage || b.updatedAt.localeCompare(a.updatedAt));
     return items;
-  }, [promptsForDisplay, appFilter, teamFilter, officialFilter, debouncedQuery, sortBy]);
+  }, [promptsForDisplay, appFilter, agentFilter, teamFilter, officialFilter, debouncedQuery, sortBy]);
 
   function clearFilters() {
     setQuery("");
     setAppFilter(ALL_APP_FILTER);
+    setAgentFilter(ALL_AGENT_FILTER);
     setTeamFilter("All");
     setOfficialFilter(OFFICIAL_FILTER_ALL);
     setSortBy("popular");
@@ -517,6 +635,9 @@ export default function PromptsPage() {
           payload as PromptRecord,
           {
             app: prompt.app,
+            agentId: prompt.agentId || "",
+            agentName: prompt.agentName || "",
+            agentUrl: prompt.agentUrl || "",
             team: prompt.team,
             title: prompt.title,
             promptText: prompt.text,
@@ -644,6 +765,9 @@ export default function PromptsPage() {
           payload as PromptRecord,
           {
             app: prompt.app,
+            agentId: prompt.agentId || "",
+            agentName: prompt.agentName || "",
+            agentUrl: prompt.agentUrl || "",
             team: prompt.team,
             title: prompt.title,
             promptText: prompt.text,
@@ -706,6 +830,9 @@ export default function PromptsPage() {
       createdByUpn,
       createdByName,
       app: apiPrompt.app || form.app.trim(),
+      agentId: toAgentValue(apiPrompt.agentId, form.agentId),
+      agentName: toAgentValue(apiPrompt.agentName, form.agentName),
+      agentUrl: toAgentValue(apiPrompt.agentUrl, form.agentUrl),
       team: apiPrompt.team || form.team.trim(),
       coverImageUrl:
         typeof apiPrompt.coverImageUrl === "string"
@@ -786,6 +913,9 @@ export default function PromptsPage() {
         payload as PromptRecord,
         {
           app: prompt.app,
+          agentId: prompt.agentId || "",
+          agentName: prompt.agentName || "",
+          agentUrl: prompt.agentUrl || "",
           team: prompt.team,
           title: prompt.title,
           promptText: prompt.text,
@@ -906,6 +1036,9 @@ export default function PromptsPage() {
     setEditingPromptId(prompt.id);
     setSubmitForm({
       app: prompt.app || "",
+      agentId: prompt.agentId || "",
+      agentName: prompt.agentName || "",
+      agentUrl: prompt.agentUrl || "",
       team: prompt.team || "",
       title: prompt.title || "",
       promptText: prompt.text || "",
@@ -1021,6 +1154,9 @@ export default function PromptsPage() {
         title: form.title.trim(),
         promptText: form.promptText.trim(),
         app: form.app.trim(),
+        agentId: form.agentId.trim(),
+        agentName: form.agentName.trim(),
+        agentUrl: form.agentUrl.trim(),
         team: form.team.trim(),
         tags: normalizedTags,
         createdByUpn,
@@ -1064,6 +1200,9 @@ export default function PromptsPage() {
             text: form.promptText.trim(),
             promptText: form.promptText.trim(),
             app: form.app.trim(),
+            agentId: form.agentId.trim() || undefined,
+            agentName: form.agentName.trim() || undefined,
+            agentUrl: form.agentUrl.trim() || undefined,
             team: form.team.trim(),
             tags: normalizedTags,
             coverImageUrl: form.coverImageUrl || undefined,
@@ -1211,39 +1350,6 @@ export default function PromptsPage() {
     }
   }
 
-  async function cleanupPromptCache() {
-    if (!isAdmin) return;
-    const storage = globalThis.localStorage;
-    if (storage) {
-      const keysToRemove: string[] = [];
-      for (let i = 0; i < storage.length; i += 1) {
-        const key = storage.key(i);
-        if (!key) continue;
-        if (key.startsWith("adoptionArcade.prompts") || key === PREFERENCES_KEY) {
-          keysToRemove.push(key);
-        }
-      }
-      keysToRemove.forEach((key) => storage.removeItem(key));
-    }
-
-    setPrompts([]);
-    setSelectedPrompt(null);
-
-    try {
-      if (dataProviderMode === "sharepoint") {
-        await reloadPromptsFromServer("sharepoint");
-      } else if (dataProviderMode === "local") {
-        seedPromptsIfEmpty(PROMPTS_SEED);
-        setPrompts(getAllPrompts());
-      }
-      setStatusMessage("Local cache cleared.");
-      setStatusIntent("success");
-    } catch (error) {
-      setStatusMessage(error instanceof Error ? error.message : "Could not reload prompts.");
-      setStatusIntent("error");
-    }
-  }
-
   return (
     <div className="prompt-library-root">
       <div className="prompt-library-header">
@@ -1254,20 +1360,21 @@ export default function PromptsPage() {
       <PromptToolbar
         query={query}
         appFilter={appFilter}
+        agentFilter={agentFilter}
         teamFilter={teamFilter}
         officialFilter={officialFilter}
         sortBy={sortBy}
         apps={apps}
+        agents={agentFilterOptions}
         teams={teams}
         onQueryChange={setQuery}
         onAppChange={setAppFilter}
+        onAgentChange={setAgentFilter}
         onTeamChange={setTeamFilter}
         onOfficialFilterChange={setOfficialFilter}
         onSortChange={setSortBy}
         onClear={clearFilters}
         onSubmitOpen={openCreatePromptDialog}
-        showCleanupCache={isAdmin}
-        onCleanupCache={cleanupPromptCache}
       />
 
       <div className="prompt-results-meta" role="status" aria-live="polite">
@@ -1319,6 +1426,7 @@ export default function PromptsPage() {
         values={submitForm}
         suggestedTags={suggestedTags}
         appOptions={appSettings.apps}
+        agentOptions={agents}
         departmentOptions={appSettings.departments}
         mediaUploadEnabled={true}
         onOpenChange={(open) => {

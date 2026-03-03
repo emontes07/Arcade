@@ -28,6 +28,9 @@ const COVER_IMAGE_TYPES = new Set([
 
 type SubmitValues = {
   app: string;
+  agentId: string;
+  agentName: string;
+  agentUrl: string;
   team: string;
   title: string;
   promptText: string;
@@ -47,6 +50,7 @@ type Props = {
   suggestedTags?: string[];
   mediaUploadEnabled?: boolean;
   appOptions?: string[];
+  agentOptions?: Array<{ id: string; name: string; agentUrl?: string }>;
   departmentOptions?: string[];
   onValidationMessage?: (message: string) => void;
 };
@@ -205,10 +209,14 @@ export default function PromptSubmitDialog(props: Props) {
     [props.suggestedTags, values.tags]
   );
   const appOptions = props.appOptions && props.appOptions.length > 0 ? props.appOptions : APP_OPTIONS;
+  const agentOptions = Array.isArray(props.agentOptions) ? props.agentOptions : [];
   const departmentOptions =
     props.departmentOptions && props.departmentOptions.length > 0
       ? props.departmentOptions
       : DEPARTMENT_OPTIONS;
+  const selectedAgentLabel = values.agentId
+    ? agentOptions.find((agent) => agent.id === values.agentId)?.name || values.agentName || values.agentId
+    : "No agent";
 
   return (
     <Dialog open={props.open} onOpenChange={(_, data) => props.onOpenChange(data.open)}>
@@ -241,6 +249,33 @@ export default function PromptSubmitDialog(props: Props) {
                   {departmentOptions.map((department) => (
                     <Option key={department} value={department}>
                       {department}
+                    </Option>
+                  ))}
+                </Dropdown>
+              </Field>
+              <Field label="Agent (optional)">
+                <Dropdown
+                  selectedOptions={values.agentId ? [values.agentId] : []}
+                  value={selectedAgentLabel}
+                  placeholder="No agent"
+                  onOptionSelect={(_, data) => {
+                    const nextId = data.optionValue ?? "";
+                    if (!nextId) {
+                      setValues({ agentId: "", agentName: "", agentUrl: "" });
+                      return;
+                    }
+                    const selected = agentOptions.find((agent) => agent.id === nextId);
+                    setValues({
+                      agentId: nextId,
+                      agentName: selected?.name || "",
+                      agentUrl: selected?.agentUrl || "",
+                    });
+                  }}
+                >
+                  <Option value="">No agent</Option>
+                  {agentOptions.map((agent) => (
+                    <Option key={agent.id} value={agent.id}>
+                      {agent.name}
                     </Option>
                   ))}
                 </Dropdown>

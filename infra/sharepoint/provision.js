@@ -12,6 +12,9 @@ const OUTPUT_PATH = path.join(__dirname, "output.json");
 const REQUIRED_PROMPTS_FIELDS = [
   "PromptText",
   "App",
+  "AgentId",
+  "AgentName",
+  "AgentUrl",
   "Department",
   "Tags",
   "CreatedByUpn",

@@ -3,12 +3,10 @@ import {
   Body1,
   Button,
   Card,
-  Dropdown,
   Field,
   Input,
   MessageBar,
   MessageBarBody,
-  Option,
   Spinner,
   Text,
   Textarea,
@@ -17,7 +15,7 @@ import {
 } from "@fluentui/react-components";
 import { setCachedAppSettings } from "../data/adminSettings";
 import { useAppSettings } from "../hooks/useAppSettings";
-import { APP_ICON_OPTIONS, getDefaultAppIconMap } from "../ui/appIcons";
+import { getDefaultAppIconMap } from "../ui/appIcons";
 
 type AdminPageProps = {
   isAdmin: boolean;
@@ -47,7 +45,7 @@ const useStyles = makeStyles({
   },
   iconMappingRow: {
     display: "grid",
-    gridTemplateColumns: "1fr minmax(180px, 260px)",
+    gridTemplateColumns: "1fr minmax(260px, 420px)",
     gap: "10px",
     alignItems: "center",
     "@media (max-width: 740px)": {
@@ -58,6 +56,18 @@ const useStyles = makeStyles({
     width: "min(560px, calc(100vw - 40px))",
   },
 });
+
+const BUILT_IN_ICON_KEYS = new Set<string>([
+  "generic",
+  "teams",
+  "outlook",
+  "sharepoint",
+  "word",
+  "excel",
+  "powerpoint",
+  "onenote",
+  "copilot",
+]);
 
 function toLines(value: string[]): string {
   return (value || []).join("\n");
@@ -79,9 +89,39 @@ function normalizeIconMapForApps(
   for (const app of apps) {
     const appName = app.trim();
     if (!appName) continue;
-    next[appName] = (appIcons[appName] || defaults[appName] || "generic").trim().toLowerCase();
+    next[appName] = normalizeIconSettingValue(appIcons[appName] || defaults[appName] || "generic");
   }
   return next;
+}
+
+function normalizeIconSettingValue(value: string): string {
+  const raw = (value || "").trim();
+  if (!raw) return "";
+  const maybeBuiltIn = raw.toLowerCase();
+  if (BUILT_IN_ICON_KEYS.has(maybeBuiltIn)) {
+    return maybeBuiltIn;
+  }
+  return raw;
+}
+
+function clearAdoptionArcadeLocalCache(): void {
+  if (typeof window === "undefined" || !window.localStorage) return;
+  const storage = window.localStorage;
+  const keysToRemove: string[] = [];
+
+  for (let i = 0; i < storage.length; i += 1) {
+    const key = storage.key(i);
+    if (!key) continue;
+    if (key.startsWith("adoptionArcade.")) {
+      keysToRemove.push(key);
+    }
+  }
+
+  if (!keysToRemove.includes("adoptionArcade.prompts.filters.v1")) {
+    keysToRemove.push("adoptionArcade.prompts.filters.v1");
+  }
+
+  keysToRemove.forEach((key) => storage.removeItem(key));
 }
 
 export default function AdminPage(props: AdminPageProps) {
@@ -185,7 +225,7 @@ export default function AdminPage(props: AdminPageProps) {
   async function saveSettings(patch: Record<string, unknown>) {
     try {
       const response = await fetch("/api/admin/settings", {
-        method: "POST",
+        method: "PUT",
         headers: {
           "Content-Type": "application/json",
           "x-user-upn": props.currentUserUpn,
@@ -229,6 +269,15 @@ export default function AdminPage(props: AdminPageProps) {
     } finally {
       setSavingSection(null);
     }
+  }
+
+  function onClearLocalCache() {
+    clearAdoptionArcadeLocalCache();
+    setStatusIntent("success");
+    setStatusMessage("Local cache cleared. Reloading...");
+    window.setTimeout(() => {
+      window.location.reload();
+    }, 500);
   }
 
   if (!meResolved || isLoading) {
@@ -327,28 +376,26 @@ export default function AdminPage(props: AdminPageProps) {
 
       <Card className={styles.section}>
         <Field label="App icons">
+          <Text size={200}>
+            For each app, set either a built-in icon key (`generic`, `teams`, `outlook`, `sharepoint`,
+            `word`, `excel`, `powerpoint`, `onenote`, `copilot`) or an image URL/path.
+          </Text>
           <div className={styles.iconMappingGrid}>
             {appRows.map((app) => {
               const selectedIcon = appIcons[app] || "generic";
-              const selectedLabel =
-                APP_ICON_OPTIONS.find((option) => option.key === selectedIcon)?.label || "Generic";
               return (
                 <div key={app} className={styles.iconMappingRow}>
                   <Text>{app}</Text>
-                  <Dropdown
-                    selectedOptions={[selectedIcon]}
-                    value={selectedLabel}
-                    onOptionSelect={(_, data) => {
-                      const next = (data.optionValue || "generic").toString();
-                      setAppIcons((current) => ({ ...current, [app]: next }));
+                  <Input
+                    value={selectedIcon}
+                    onChange={(_, data) => {
+                      setAppIcons((current) => ({
+                        ...current,
+                        [app]: normalizeIconSettingValue(data.value),
+                      }));
                     }}
-                  >
-                    {APP_ICON_OPTIONS.map((option) => (
-                      <Option key={option.key} value={option.key}>
-                        {option.label}
-                      </Option>
-                    ))}
-                  </Dropdown>
+                    placeholder="generic or /assets/word.png"
+                  />
                 </div>
               );
             })}
@@ -371,6 +418,19 @@ export default function AdminPage(props: AdminPageProps) {
         </div>
       </Card>
 
+      <Card className={styles.section}>
+        <Title1 style={{ fontSize: "20px", lineHeight: "28px", margin: 0 }}>Troubleshooting</Title1>
+        <Body1>
+          Clears only Adoption Arcade cached data in this browser. Safe to run if you see stale
+          prompts after switching providers.
+        </Body1>
+        <div className={styles.actions}>
+          <Button appearance="secondary" onClick={onClearLocalCache}>
+            Clear local cache
+          </Button>
+        </div>
+      </Card>
+
       {statusMessage && (
         <div className={styles.status} role="status" aria-live="polite">
           <MessageBar intent={statusIntent}>
@@ -381,4 +441,3 @@ export default function AdminPage(props: AdminPageProps) {
     </div>
   );
 }
-

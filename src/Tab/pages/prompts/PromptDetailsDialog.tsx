@@ -407,6 +407,11 @@ export default function PromptDetailsDialog(props: Props) {
                   <Text as="span" size={200} className="prompt-details-meta-pill">
                     App: {prompt.app}
                   </Text>
+                  {!!(prompt.agentName || "").trim() && (
+                    <Text as="span" size={200} className="prompt-details-meta-pill">
+                      Agent: {prompt.agentName}
+                    </Text>
+                  )}
                   <Text as="span" size={200} className="prompt-details-meta-pill">
                     Team: {prompt.team}
                   </Text>
@@ -486,6 +491,14 @@ export default function PromptDetailsDialog(props: Props) {
                     <Button appearance="secondary" onClick={() => props.onToggleSave(prompt)}>
                       {isBookmarked ? "Bookmarked" : "Bookmark"}
                     </Button>
+                    {!!(prompt.agentUrl || "").trim() && (
+                      <Button
+                        appearance="secondary"
+                        onClick={() => window.open(prompt.agentUrl, "_blank", "noopener,noreferrer")}
+                      >
+                        Open agent
+                      </Button>
+                    )}
                     {props.isAdmin && (
                       <Button
                         appearance="secondary"

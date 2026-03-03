@@ -15,6 +15,18 @@
           "xml": "<Field Type=\"Choice\" DisplayName=\"App\" StaticName=\"App\" Name=\"App\" Group=\"Adoption Arcade\"><CHOICES><CHOICE>General</CHOICE><CHOICE>Teams</CHOICE><CHOICE>Outlook</CHOICE><CHOICE>SharePoint</CHOICE><CHOICE>Word</CHOICE><CHOICE>Excel</CHOICE><CHOICE>PowerPoint</CHOICE><CHOICE>OneNote</CHOICE><CHOICE>Copilot</CHOICE></CHOICES><Default>General</Default></Field>"
         },
         {
+          "name": "AgentId",
+          "xml": "<Field Type=\"Text\" DisplayName=\"Agent Id\" StaticName=\"AgentId\" Name=\"AgentId\" MaxLength=\"255\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "AgentName",
+          "xml": "<Field Type=\"Text\" DisplayName=\"Agent Name\" StaticName=\"AgentName\" Name=\"AgentName\" MaxLength=\"255\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "AgentUrl",
+          "xml": "<Field Type=\"Text\" DisplayName=\"Agent URL\" StaticName=\"AgentUrl\" Name=\"AgentUrl\" MaxLength=\"1024\" Group=\"Adoption Arcade\" />"
+        },
+        {
           "name": "Department",
           "xml": "<Field Type=\"Choice\" DisplayName=\"Department\" StaticName=\"Department\" Name=\"Department\" Group=\"Adoption Arcade\"><CHOICES><CHOICE>General</CHOICE><CHOICE>Sales</CHOICE><CHOICE>Marketing</CHOICE><CHOICE>Finance</CHOICE><CHOICE>HR</CHOICE><CHOICE>IT</CHOICE><CHOICE>Operations</CHOICE><CHOICE>Legal</CHOICE></CHOICES><Default>General</Default></Field>"
         },

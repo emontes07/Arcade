@@ -59,27 +59,69 @@ const DEFAULT_ICON_KEY_BY_APP: Record<string, AppIconKey> = {
   onenote: "onenote",
   copilot: "copilot",
 };
+const BUILT_IN_ICON_KEYS = new Set<AppIconKey>([
+  "generic",
+  "teams",
+  "outlook",
+  "sharepoint",
+  "word",
+  "excel",
+  "powerpoint",
+  "onenote",
+  "copilot",
+]);
+
+const IMAGE_ICON_STYLE: React.CSSProperties = {
+  width: 20,
+  height: 20,
+  borderRadius: 4,
+  objectFit: "cover",
+  flexShrink: 0,
+};
 
 function normalizeAppName(value: string): string {
   return (value || "").trim().toLowerCase();
 }
 
 function isAppIconKey(value: string): value is AppIconKey {
-  return value in ICON_BY_KEY;
+  return BUILT_IN_ICON_KEYS.has(value as AppIconKey);
+}
+
+function resolveConfiguredIconValue(appName: string, appIcons?: Record<string, string>): string {
+  const normalizedApp = normalizeAppName(appName);
+  if (!normalizedApp || !appIcons) return "";
+
+  for (const [candidateName, iconValueRaw] of Object.entries(appIcons)) {
+    if (normalizeAppName(candidateName) !== normalizedApp) continue;
+    return (iconValueRaw || "").trim();
+  }
+
+  return "";
+}
+
+function AppIconImage(props: { src: string; appName: string }) {
+  const [failed, setFailed] = React.useState(false);
+  if (failed) return ICON_BY_KEY.generic;
+
+  return (
+    <img
+      src={props.src}
+      alt={`${props.appName} icon`}
+      style={IMAGE_ICON_STYLE}
+      loading="lazy"
+      onError={() => setFailed(true)}
+    />
+  );
 }
 
 export function resolveAppIconKey(appName: string, appIcons?: Record<string, string>): AppIconKey {
-  const normalizedApp = normalizeAppName(appName);
-  if (normalizedApp && appIcons) {
-    for (const [candidateName, iconKeyRaw] of Object.entries(appIcons)) {
-      if (normalizeAppName(candidateName) !== normalizedApp) continue;
-      const iconKey = (iconKeyRaw || "").trim().toLowerCase();
-      if (isAppIconKey(iconKey)) {
-        return iconKey;
-      }
-    }
+  const configured = resolveConfiguredIconValue(appName, appIcons);
+  const configuredKey = configured.toLowerCase();
+  if (isAppIconKey(configuredKey)) {
+    return configuredKey;
   }
 
+  const normalizedApp = normalizeAppName(appName);
   return DEFAULT_ICON_KEY_BY_APP[normalizedApp] || "generic";
 }
 
@@ -92,6 +134,12 @@ export function getAppIconByKey(iconKey: string | undefined): React.ReactNode {
 }
 
 export function getAppIcon(appName: string, appIcons?: Record<string, string>): React.ReactNode {
+  const configured = resolveConfiguredIconValue(appName, appIcons);
+  const configuredKey = configured.toLowerCase();
+  if (configured && !isAppIconKey(configuredKey)) {
+    return <AppIconImage src={configured} appName={appName} />;
+  }
+
   return getAppIconByKey(resolveAppIconKey(appName, appIcons));
 }
 

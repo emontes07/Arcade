@@ -318,7 +318,7 @@ body[data-app-theme="dark"] .usecase-desc {
 
 .prompt-toolbar {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
   gap: 10px;
   align-items: end;
   width: 100%;
@@ -334,7 +334,7 @@ body[data-app-theme="dark"] .usecase-desc {
   min-width: 0;
   width: 100%;
   max-width: 100%;
-  grid-column: 1 / 5;
+  grid-column: 1 / 6;
   grid-row: 2;
 }
 
@@ -352,7 +352,7 @@ body[data-app-theme="dark"] .usecase-desc {
 }
 
 .prompt-toolbar-actions {
-  grid-column: 5 / 6;
+  grid-column: 6 / 7;
   grid-row: 2;
   display: flex;
   gap: 10px;

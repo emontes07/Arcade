@@ -20,6 +20,7 @@ module.exports = {
     "src/data/taxonomy.ts",
     "src/Tab/data/promptsStore.ts",
     "src/Tab/data/promptsSeed.ts",
+    "src/Tab/data/appCatalog.ts",
     "src/Tab/models/prompt.ts",
   ],
   tsconfig: "tsconfig.node.json",

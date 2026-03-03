@@ -325,6 +325,9 @@ type CreatePromptBody = {
   promptText?: unknown;
   text?: unknown;
   app?: unknown;
+  agentId?: unknown;
+  agentName?: unknown;
+  agentUrl?: unknown;
   team?: unknown;
   coverImageUrl?: unknown;
   coverImageIncluded?: unknown;
@@ -594,6 +597,9 @@ export function registerPromptsRoutes(ex: any) {
     const createdByName = toNonEmptyString(body.createdByName);
     const author = createdByName.trim() || createdByUpn.trim();
     const app = toNonEmptyString(body.app);
+    const agentId = toNonEmptyString(body.agentId) || undefined;
+    const agentName = toNonEmptyString(body.agentName) || undefined;
+    const agentUrl = toNonEmptyString(body.agentUrl) || undefined;
     const team = toNonEmptyString(body.team);
     const coverImageUrl = toNonEmptyString(body.coverImageUrl) || undefined;
     const coverImageIncluded =
@@ -613,6 +619,9 @@ export function registerPromptsRoutes(ex: any) {
       id: makeId(),
       title,
       app,
+      agentId,
+      agentName,
+      agentUrl,
       team,
       text: promptText,
       promptText,
@@ -666,6 +675,12 @@ export function registerPromptsRoutes(ex: any) {
     const promptText = toNonEmptyString(body.promptText || body.text);
     const app = toNonEmptyString(body.app);
     const team = toNonEmptyString(body.team);
+    const hasAgentIdField = Object.prototype.hasOwnProperty.call(body, "agentId");
+    const hasAgentNameField = Object.prototype.hasOwnProperty.call(body, "agentName");
+    const hasAgentUrlField = Object.prototype.hasOwnProperty.call(body, "agentUrl");
+    const agentId = toNonEmptyString(body.agentId);
+    const agentName = toNonEmptyString(body.agentName);
+    const agentUrl = toNonEmptyString(body.agentUrl);
 
     if (!title || !promptText || !app || !team) {
       return res.status(400).json({
@@ -693,6 +708,9 @@ export function registerPromptsRoutes(ex: any) {
       await provider.updatePrompt(promptId, {
         title,
         app,
+        ...(hasAgentIdField ? { agentId } : {}),
+        ...(hasAgentNameField ? { agentName } : {}),
+        ...(hasAgentUrlField ? { agentUrl } : {}),
         team,
         text: promptText,
         promptText,

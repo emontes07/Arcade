@@ -363,6 +363,9 @@ function toPrompt(item: SharePointItem): PromptRecord {
   const title = toText(fields.Title);
   const promptText = toText(fields.PromptText);
   const app = toText(fields.App) || "General";
+  const agentId = toText(fields.AgentId) || undefined;
+  const agentName = toText(fields.AgentName) || undefined;
+  const agentUrl = toText(fields.AgentUrl) || undefined;
   const team = toText(fields.Department) || "General";
   const tags = parseTags(fields.Tags);
   const createdByUpn = toText(fields.CreatedByUpn) || "unknown@unknown";
@@ -384,6 +387,9 @@ function toPrompt(item: SharePointItem): PromptRecord {
     id,
     title,
     app,
+    agentId,
+    agentName,
+    agentUrl,
     team,
     text: promptText,
     promptText,
@@ -492,6 +498,9 @@ export class SharePointDataProvider implements IDataProvider {
       Title: sanitizeFieldValue(prompt.title),
       PromptText: sanitizeFieldValue(prompt.promptText || prompt.text || ""),
       App: sanitizeFieldValue(prompt.app),
+      AgentId: sanitizeFieldValue(prompt.agentId || ""),
+      AgentName: sanitizeFieldValue(prompt.agentName || ""),
+      AgentUrl: sanitizeFieldValue(prompt.agentUrl || ""),
       Department: sanitizeFieldValue(prompt.team),
       Tags: sanitizeFieldValue(joinTags(prompt.tags || [])),
       CreatedByUpn: sanitizeFieldValue(prompt.createdByUpn),
@@ -714,6 +723,9 @@ export class SharePointDataProvider implements IDataProvider {
       fieldsPatch.PromptText = sanitizeFieldValue(merged.promptText || merged.text || "");
     }
     if (typeof patch.app === "string") fieldsPatch.App = sanitizeFieldValue(merged.app);
+    if (typeof patch.agentId === "string") fieldsPatch.AgentId = sanitizeFieldValue(merged.agentId || "");
+    if (typeof patch.agentName === "string") fieldsPatch.AgentName = sanitizeFieldValue(merged.agentName || "");
+    if (typeof patch.agentUrl === "string") fieldsPatch.AgentUrl = sanitizeFieldValue(merged.agentUrl || "");
     if (typeof patch.team === "string") fieldsPatch.Department = sanitizeFieldValue(merged.team);
     if (Array.isArray(patch.tags) || typeof patch.tags === "string") {
       fieldsPatch.Tags = sanitizeFieldValue(joinTags(merged.tags || []));

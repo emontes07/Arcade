@@ -188,6 +188,11 @@ export default function PromptCard(props: Props) {
             <Text size={200} className={styles.meta}>
               {appLabel} • {prompt.team} • by {authorLabel}
             </Text>
+            {!!(prompt.agentName || "").trim() && (
+              <Text size={200} className={styles.meta}>
+                Agent: {prompt.agentName}
+              </Text>
+            )}
           </div>
         </div>
         <Text size={200} className={styles.stats}>

@@ -83,7 +83,7 @@ function normalizeIconMapInput(value: unknown): Record<string, string> {
   if (value && typeof value === "object" && !Array.isArray(value)) {
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>)
-        .map(([key, icon]) => [key.trim(), toText(icon).toLowerCase()] as const)
+        .map(([key, icon]) => [key.trim(), toText(icon)] as const)
         .filter(([key, icon]) => !!key && !!icon)
     );
   }
@@ -174,6 +174,22 @@ export function registerAdminRoutes(ex: any, mode: ProviderMode) {
   });
 
   router.post("/admin/settings", requireAdmin, async (req, res) => {
+    const body = (req.body || {}) as UpdateSettingBody;
+    const patch = normalizeSettingsUpdate(body);
+    if (Object.keys(patch).length === 0) {
+      return res.status(400).json({ error: "No valid settings provided" });
+    }
+
+    try {
+      const updated = await provider.updateSettings(patch);
+      return res.status(200).json(updated);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to update admin setting";
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  router.put("/admin/settings", requireAdmin, async (req, res) => {
     const body = (req.body || {}) as UpdateSettingBody;
     const patch = normalizeSettingsUpdate(body);
     if (Object.keys(patch).length === 0) {

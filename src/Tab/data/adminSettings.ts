@@ -19,6 +19,17 @@ const DEFAULT_APP_ICONS: Record<string, string> = {
   OneNote: "onenote",
   Copilot: "copilot",
 };
+const BUILT_IN_ICON_KEYS = new Set<string>([
+  "generic",
+  "teams",
+  "outlook",
+  "sharepoint",
+  "word",
+  "excel",
+  "powerpoint",
+  "onenote",
+  "copilot",
+]);
 
 const DEFAULT_SETTINGS: AppSettings = {
   defaultPromptImageUrl: "/prompt-default.png",
@@ -76,9 +87,9 @@ function parseIconMap(input: unknown): Record<string, string> {
   const normalized: Record<string, string> = {};
   for (const [appName, iconKeyRaw] of Object.entries(payload as Record<string, unknown>)) {
     const app = toText(appName);
-    const iconKey = toText(iconKeyRaw).toLowerCase();
-    if (!app || !iconKey) continue;
-    normalized[app] = iconKey;
+    const iconSetting = normalizeIconSettingValue(iconKeyRaw);
+    if (!app || !iconSetting) continue;
+    normalized[app] = iconSetting;
   }
   return normalized;
 }
@@ -89,9 +100,20 @@ function normalizeIconMap(input: Record<string, string>, apps: string[]): Record
   for (const app of apps) {
     const appName = toText(app);
     if (!appName) continue;
-    normalized[appName] = toText(merged[appName]).toLowerCase() || "generic";
+    const iconSetting = normalizeIconSettingValue(merged[appName]);
+    normalized[appName] = iconSetting || "generic";
   }
   return normalized;
+}
+
+function normalizeIconSettingValue(value: unknown): string {
+  const raw = toText(value);
+  if (!raw) return "";
+  const maybeBuiltIn = raw.toLowerCase();
+  if (BUILT_IN_ICON_KEYS.has(maybeBuiltIn)) {
+    return maybeBuiltIn;
+  }
+  return raw;
 }
 
 export function normalizeAppSettings(input: Partial<AppSettings> | null | undefined): AppSettings {

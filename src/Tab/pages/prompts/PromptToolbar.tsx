@@ -12,20 +12,21 @@ type OfficialFilter = "all" | "official";
 type Props = {
   query: string;
   appFilter: string;
+  agentFilter: string;
   teamFilter: string;
   officialFilter: OfficialFilter;
   sortBy: PromptSort;
   apps: AppOption[];
+  agents: AppOption[];
   teams: string[];
   onQueryChange: (value: string) => void;
   onAppChange: (value: string) => void;
+  onAgentChange: (value: string) => void;
   onTeamChange: (value: string) => void;
   onOfficialFilterChange: (value: OfficialFilter) => void;
   onSortChange: (value: PromptSort) => void;
   onClear: () => void;
   onSubmitOpen: () => void;
-  showCleanupCache?: boolean;
-  onCleanupCache?: () => void;
 };
 
 export default function PromptToolbar(props: Props) {
@@ -33,6 +34,8 @@ export default function PromptToolbar(props: Props) {
     props.sortBy === "top" ? "Top" : props.sortBy === "recent" ? "Most recent" : "Most popular";
   const selectedAppLabel =
     props.apps.find((app) => app.value === props.appFilter)?.label ?? "All apps";
+  const selectedAgentLabel =
+    props.agents.find((agent) => agent.value === props.agentFilter)?.label ?? "All agents";
   const officialFilterLabel = props.officialFilter === "official" ? "Official only" : "All prompts";
 
   return (
@@ -53,6 +56,19 @@ export default function PromptToolbar(props: Props) {
         {props.apps.map((app) => (
           <Option key={app.value} value={app.value}>
             {app.label}
+          </Option>
+        ))}
+      </Dropdown>
+
+      <Dropdown
+        className="prompt-toolbar-select"
+        selectedOptions={[props.agentFilter]}
+        value={selectedAgentLabel}
+        onOptionSelect={(_, data) => props.onAgentChange(data.optionValue ?? props.agents[0]?.value ?? "all")}
+      >
+        {props.agents.map((agent) => (
+          <Option key={agent.value} value={agent.value}>
+            {agent.label}
           </Option>
         ))}
       </Dropdown>
@@ -100,11 +116,6 @@ export default function PromptToolbar(props: Props) {
         <Button appearance="primary" onClick={props.onSubmitOpen}>
           Submit Prompt
         </Button>
-        {props.showCleanupCache && props.onCleanupCache && (
-          <Button appearance="secondary" onClick={props.onCleanupCache}>
-            Cleanup local cache
-          </Button>
-        )}
       </div>
     </section>
   );

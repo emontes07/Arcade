@@ -38,6 +38,9 @@ export type PromptRecord = {
   savedByUpns?: string[];
   tags: string[];
   examples?: string[];
+  agentId?: string;
+  agentName?: string;
+  agentUrl?: string;
   coverImageUrl?: string;
   coverImageSelected?: boolean;
   isOfficial?: boolean;
@@ -58,6 +61,7 @@ export type PromptRecord = {
 export type PromptPreferences = {
   query: string;
   appFilter: string;
+  agentFilter: string;
   teamFilter: string;
   officialFilter: "all" | "official";
   sortBy: PromptSort;
