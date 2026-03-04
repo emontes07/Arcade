@@ -8,7 +8,7 @@ import { DevtoolsPlugin } from "@microsoft/teams.dev";
 import { registerPromptsRoutes } from "./server/routes/prompts";
 import { getDataProviderMode } from "./server/data/providerFactory";
 import { registerAdminRoutes } from "./server/routes/admin";
-import { AGENT_CATALOG } from "./Tab/data/appCatalog";
+import { registerAgentsRoutes } from "./server/routes/agents";
 
 // Use require to avoid needing @types/express for d.ts builds
 const express: any = require("express");
@@ -52,6 +52,7 @@ fs.mkdirSync(uploadsDir, { recursive: true });
 const ex = (app.http as any).express;
 registerPromptsRoutes(ex);
 registerAdminRoutes(ex, getDataProviderMode());
+registerAgentsRoutes(ex);
 
 // Health check
 ex.get("/health", (_req: any, res: any) => {
@@ -68,25 +69,6 @@ ex.get("/api/config", (_req: any, res: any) => {
     providerMode: mode,
     dataProvider: mode,
   });
-});
-
-ex.get("/api/agents", (_req: any, res: any) => {
-  const seen = new Set<string>();
-  const agents = AGENT_CATALOG
-    .map((agent) => ({
-      id: String(agent.id || "").trim(),
-      name: String(agent.name || "").trim(),
-      agentUrl: String(agent.agentUrl || "").trim(),
-    }))
-    .filter((agent) => {
-      if (!agent.id || !agent.name) return false;
-      const key = agent.id.toLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-
-  res.json(agents);
 });
 
 // Serve built assets (Vite build outputs dist/client/assets/* when base="/")

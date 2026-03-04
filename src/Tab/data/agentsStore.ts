@@ -145,9 +145,14 @@ function withDefaults(item: unknown): AgentRecord | null {
   const rawCreatedByUpn = normalizeText(maybe.createdByUpn);
   const rawCreatedByName = normalizeText(maybe.createdByName);
   const source = normalizeSource((maybe as { source?: unknown }).source, rawCreatedByUpn);
+  const explicitOfficial = Boolean((maybe as { isOfficial?: unknown }).isOfficial);
   const department = normalizeDepartmentField((maybe as { department?: unknown }).department, normalizeText(maybe.author), source);
   const effectiveSource =
-    department.toLowerCase() === COMMUNITY_DEPARTMENT.toLowerCase() ? "community" : source;
+    explicitOfficial
+      ? "official"
+      : department.toLowerCase() === COMMUNITY_DEPARTMENT.toLowerCase()
+        ? "community"
+        : source;
   const author =
     effectiveSource === "community"
       ? COMMUNITY_DEPARTMENT
@@ -171,6 +176,7 @@ function withDefaults(item: unknown): AgentRecord | null {
     prompts: normalizeStringList(maybe.prompts),
     requirements: normalizeStringList(maybe.requirements),
     tags: normalizeTagsList(maybe.tags),
+    isOfficial: explicitOfficial || effectiveSource === "official",
     attachments: normalizeAttachmentRecords(maybe.attachments),
     createdByUpn,
     createdByName,
@@ -242,7 +248,7 @@ export function addAgent(record: AgentRecord): AgentRecord {
   const normalized = withDefaults({
     ...record,
     updatedAt: now,
-    source: record.source || "community",
+    source: record.isOfficial ? "official" : record.source || "community",
     department: normalizeDepartmentField(record.department, record.author || "", "community"),
     author: resolveAuthor(record.author || "", createdByName, createdByUpn),
   });
@@ -268,7 +274,7 @@ export function updateAgent(agentId: string, patch: Partial<AgentRecord>): Agent
       ...record,
       ...patch,
       updatedAt: now,
-      source: patch.source || record.source,
+      source: patch.isOfficial ? "official" : patch.source || record.source,
       department: normalizeDepartmentField(patch.department, patch.author || record.author, patch.source || record.source),
       author: resolveAuthor(
         normalizeText(patch.author) || record.author,

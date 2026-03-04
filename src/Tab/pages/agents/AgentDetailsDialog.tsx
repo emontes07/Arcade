@@ -1,5 +1,6 @@
 import * as React from "react";
 import {
+  Badge,
   Button,
   Dialog,
   DialogBody,
@@ -174,6 +175,9 @@ type AgentDetailsDialogProps = {
   onCopyPrompt: (prompt: string) => void;
   onAddAttachments: (agent: AgentRecord, files: File[]) => void | Promise<void>;
   canManage: boolean;
+  isAdmin: boolean;
+  isMarkOfficialLoading: boolean;
+  onMarkOfficial: (agent: AgentRecord) => void;
   onEdit: (agent: AgentRecord) => void;
   onDelete: (agent: AgentRecord) => void;
 };
@@ -189,6 +193,9 @@ export default function AgentDetailsDialog({
   onCopyPrompt,
   onAddAttachments,
   canManage,
+  isAdmin,
+  isMarkOfficialLoading,
+  onMarkOfficial,
   onEdit,
   onDelete,
 }: AgentDetailsDialogProps) {
@@ -274,9 +281,16 @@ export default function AgentDetailsDialog({
 
               <div className={styles.metaColumn}>
                 <div className={styles.heading}>
-                  <Text weight="semibold" size={600}>
-                    {agent.name}
-                  </Text>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                    <Text weight="semibold" size={600}>
+                      {agent.name}
+                    </Text>
+                    {agent.isOfficial && (
+                      <Badge appearance="filled" color="success">
+                        Official
+                      </Badge>
+                    )}
+                  </div>
                   <Text size={300}>By {agent.author}</Text>
                 </div>
 
@@ -317,6 +331,15 @@ export default function AgentDetailsDialog({
                   <Button appearance="secondary" onClick={() => onCopyLink(agent)}>
                     Copy link
                   </Button>
+                  {isAdmin && !agent.isOfficial && (
+                    <Button
+                      appearance="secondary"
+                      disabled={isMarkOfficialLoading}
+                      onClick={() => onMarkOfficial(agent)}
+                    >
+                      {isMarkOfficialLoading ? "Saving..." : "Mark Official"}
+                    </Button>
+                  )}
                   {canManage && (
                     <Button appearance="secondary" onClick={() => onEdit(agent)}>
                       Edit

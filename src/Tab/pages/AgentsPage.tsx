@@ -1,5 +1,6 @@
 import * as React from "react";
 import {
+  Badge,
   Body1,
   Button,
   Dialog,
@@ -15,18 +16,26 @@ import {
   Title1,
   makeStyles,
 } from "@fluentui/react-components";
-import { AGENT_CATALOG, AgentCatalogItem } from "../data/appCatalog";
-import { getAllAgents, removeAgent, seedAgentsIfEmpty, subscribeAgents, updateAgent } from "../data/agentsStore";
+import { DismissRegular } from "@fluentui/react-icons";
 import { useAppSettings } from "../hooks/useAppSettings";
 import { useCurrentUser } from "../hooks/useCurrentUser";
 import { AgentAttachmentRecord, AgentRecord, AgentSource } from "../models/agent";
 import defaultAgentImage from "../assets/default-agent.jpg";
 import AgentDetailsDialog from "./agents/AgentDetailsDialog";
 import SubmitAgentPage from "./SubmitAgentPage";
-import { DismissRegular } from "@fluentui/react-icons";
-import { AGENT_DEPARTMENT_OPTIONS, AGENT_TAG_OPTIONS, COMMUNITY_DEPARTMENT, dedupeTags, normalizeDepartment, normalizeTag } from "../../data/taxonomy";
+import {
+  AGENT_DEPARTMENT_OPTIONS,
+  AGENT_TAG_OPTIONS,
+  COMMUNITY_DEPARTMENT,
+  dedupeTags,
+  normalizeDepartment,
+} from "../../data/taxonomy";
 
 type SourceFilter = "all" | AgentSource;
+
+type AgentApiError = {
+  error?: unknown;
+};
 
 const useStyles = makeStyles({
   root: {
@@ -117,32 +126,133 @@ function dedupeDepartments(values: string[]): string[] {
   return normalized;
 }
 
-function toCuratedSeed(item: AgentCatalogItem): AgentRecord {
-  const now = new Date(0).toISOString();
-  const short = item.short.trim();
+function toText(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function toStringList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return Array.from(
+      new Set(
+        value
+          .map((item) => toText(item))
+          .filter(Boolean)
+      )
+    );
+  }
+
+  const text = toText(value);
+  if (!text) return [];
+
+  if (text.startsWith("[") && text.endsWith("]")) {
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      if (Array.isArray(parsed)) {
+        return Array.from(
+          new Set(
+            parsed
+              .map((item) => toText(item))
+              .filter(Boolean)
+          )
+        );
+      }
+    } catch {
+      // Fall through to delimiter split.
+    }
+  }
+
+  return Array.from(
+    new Set(
+      text
+        .split(/[,\n]+/)
+        .map((item) => item.trim())
+        .filter(Boolean)
+    )
+  );
+}
+
+function normalizeAgentFromApi(raw: unknown): AgentRecord | null {
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw as Record<string, unknown>;
+
+  const id = toText(item.id);
+  const name = toText(item.name);
+  const short = toText(item.short);
+  const agentUrl = toText(item.agentUrl);
+
+  if (!id || !name || !short) return null;
+
+  const createdAt = toText(item.createdAt) || new Date(0).toISOString();
+  const updatedAt = toText(item.updatedAt) || createdAt;
+  const sourceRaw = toText(item.source).toLowerCase();
+  const isOfficial = item.isOfficial === true || sourceRaw === "official";
+  const source: AgentSource = isOfficial
+    ? "official"
+    : sourceRaw === "community"
+      ? "community"
+      : "community";
+
+  const department = normalizeDepartment(toText(item.department) || COMMUNITY_DEPARTMENT);
+  const author = source === "official"
+    ? toText(item.author) || toText(item.createdByName) || toText(item.createdByUpn) || "Official"
+    : COMMUNITY_DEPARTMENT;
+
+  const attachmentsValue = item.attachments;
+  const attachments: AgentAttachmentRecord[] = Array.isArray(attachmentsValue)
+    ? attachmentsValue
+      .map((attachment, index) => {
+        if (!attachment || typeof attachment !== "object") return null;
+        const record = attachment as Record<string, unknown>;
+        const nameValue = toText(record.name);
+        const urlValue = toText(record.url);
+        if (!nameValue || !urlValue) return null;
+        return {
+          id: toText(record.id) || `${id}-attachment-${index + 1}`,
+          name: nameValue,
+          contentType: toText(record.contentType) || "application/octet-stream",
+          url: urlValue,
+          size: typeof record.size === "number" ? record.size : undefined,
+          uploadedAt: toText(record.uploadedAt) || updatedAt,
+          uploadedByUpn: toText(record.uploadedByUpn) || toText(item.createdByUpn) || "unknown@unknown",
+          uploadedByName: toText(record.uploadedByName) || toText(item.createdByName) || "Unknown",
+        };
+      })
+      .filter((attachment): attachment is AgentAttachmentRecord => !!attachment)
+    : [];
+
   return {
-    id: uid(item.id || item.name),
-    name: item.name,
+    id,
+    name,
     short,
-    longDescription: item.longDescription,
-    iconUrl: item.iconUrl,
-    screenshots: Array.isArray(item.screenshots) ? item.screenshots : [],
-    prompts: Array.isArray(item.prompts) ? item.prompts : [],
-    author: item.author,
-    department: normalizeDepartment(item.department),
-    source: item.source,
-    requirements: Array.isArray(item.requirements) ? item.requirements : [],
-    tags: dedupeTags(Array.isArray(item.tags) ? item.tags : []),
-    agentUrl: item.agentUrl || "",
-    createdByName: item.createdByName || item.author,
-    createdByUpn: item.createdByUpn,
-    createdAt: now,
-    updatedAt: now,
-    attachments: [],
+    longDescription: toText(item.longDescription) || undefined,
+    iconUrl: toText(item.iconUrl) || undefined,
+    screenshots: toStringList(item.screenshots),
+    prompts: toStringList(item.prompts),
+    author,
+    department,
+    source,
+    requirements: toStringList(item.requirements),
+    tags: dedupeTags(toStringList(item.tags)),
+    agentUrl,
+    isOfficial,
+    createdByUpn: toText(item.createdByUpn) || undefined,
+    createdByName: toText(item.createdByName) || undefined,
+    createdAt,
+    updatedAt,
+    attachments,
   };
 }
 
+function sortByUpdated(items: AgentRecord[]): AgentRecord[] {
+  return items
+    .slice()
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.createdAt.localeCompare(a.createdAt));
+}
+
 function sourceForAgent(agent: AgentRecord): AgentSource {
+  if (agent.isOfficial === true) {
+    return "official";
+  }
   if (agent.source === "official" || agent.source === "community") {
     return agent.source;
   }
@@ -181,9 +291,16 @@ function AgentCard({
           }}
         />
         <div style={{ minWidth: 0 }}>
-          <h3 id={`agent-${agent.id}`} className="agent-title">
-            {agent.name}
-          </h3>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <h3 id={`agent-${agent.id}`} className="agent-title">
+              {agent.name}
+            </h3>
+            {agent.isOfficial && (
+              <Badge appearance="filled" color="success">
+                Official
+              </Badge>
+            )}
+          </div>
           <p className="agent-sub">{agent.short}</p>
           <div className="agent-meta small">
             <span>By {agent.author}</span>
@@ -223,6 +340,7 @@ export default function AgentsPage() {
   const { settings: appSettings } = useAppSettings();
 
   const [agents, setAgents] = React.useState<AgentRecord[]>([]);
+  const [isLoadingAgents, setIsLoadingAgents] = React.useState(false);
   const [selectedAgentId, setSelectedAgentId] = React.useState<string | null>(null);
   const [editingAgent, setEditingAgent] = React.useState<AgentRecord | null>(null);
 
@@ -233,14 +351,88 @@ export default function AgentsPage() {
 
   const [statusMessage, setStatusMessage] = React.useState<string | null>(null);
   const [statusIntent, setStatusIntent] = React.useState<"success" | "error">("success");
+  const [isCurrentUserAdmin, setIsCurrentUserAdmin] = React.useState(false);
+  const [markOfficialAgentId, setMarkOfficialAgentId] = React.useState<string | null>(null);
 
-  const curatedSeed = React.useMemo(() => AGENT_CATALOG.map(toCuratedSeed), []);
+  const showStatus = React.useCallback((message: string, intent: "success" | "error") => {
+    setStatusIntent(intent);
+    setStatusMessage(message);
+  }, []);
+
+  const loadAgents = React.useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (!options?.silent) {
+        setIsLoadingAgents(true);
+      }
+      try {
+        const response = await fetch("/api/agents", {
+          headers: {
+            "x-user-upn": currentUser.upn,
+            "x-user-name": currentUser.name,
+          },
+        });
+        const payload = (await response.json().catch(() => null)) as unknown;
+        if (!response.ok) {
+          const message =
+            payload && typeof payload === "object" && typeof (payload as AgentApiError).error === "string"
+              ? ((payload as AgentApiError).error as string)
+              : "Could not load agents right now.";
+          showStatus(message, "error");
+          setAgents([]);
+          return;
+        }
+
+        const next = Array.isArray(payload)
+          ? payload
+            .map((item) => normalizeAgentFromApi(item))
+            .filter((item): item is AgentRecord => !!item)
+          : [];
+        setAgents(sortByUpdated(next));
+      } catch {
+        showStatus("Could not load agents right now.", "error");
+        setAgents([]);
+      } finally {
+        if (!options?.silent) {
+          setIsLoadingAgents(false);
+        }
+      }
+    },
+    [currentUser.name, currentUser.upn, showStatus]
+  );
 
   React.useEffect(() => {
-    seedAgentsIfEmpty(curatedSeed);
-    setAgents(getAllAgents());
-    return subscribeAgents(() => setAgents(getAllAgents()));
-  }, [curatedSeed]);
+    void loadAgents();
+  }, [loadAgents]);
+
+  React.useEffect(() => {
+    let isActive = true;
+
+    async function loadMe() {
+      try {
+        const response = await fetch("/api/me", {
+          headers: {
+            "x-user-upn": currentUser.upn,
+            "x-user-name": currentUser.name,
+          },
+        });
+        if (!response.ok) {
+          if (isActive) setIsCurrentUserAdmin(false);
+          return;
+        }
+        const payload = (await response.json().catch(() => null)) as { isAdmin?: unknown } | null;
+        if (isActive) {
+          setIsCurrentUserAdmin(payload?.isAdmin === true);
+        }
+      } catch {
+        if (isActive) setIsCurrentUserAdmin(false);
+      }
+    }
+
+    void loadMe();
+    return () => {
+      isActive = false;
+    };
+  }, [currentUser.name, currentUser.upn]);
 
   React.useEffect(() => {
     if (!statusMessage) return;
@@ -252,16 +444,6 @@ export default function AgentsPage() {
     () => agents.find((agent) => agent.id === selectedAgentId) || null,
     [agents, selectedAgentId]
   );
-
-  const adminUpnAllowlist = React.useMemo(() => {
-    const upn = currentUser.upn.trim().toLowerCase();
-    return upn ? [upn] : [];
-  }, [currentUser.upn]);
-
-  const isCurrentUserAdmin = React.useMemo(() => {
-    const upn = currentUser.upn.trim().toLowerCase();
-    return !!upn && adminUpnAllowlist.includes(upn);
-  }, [adminUpnAllowlist, currentUser.upn]);
 
   const tagOptions = React.useMemo(() => {
     const merged = dedupeTags([
@@ -287,7 +469,7 @@ export default function AgentsPage() {
       const source = sourceForAgent(agent);
       const normalizedAgentTags = dedupeTags(agent.tags || []);
       if (sourceFilter !== "all" && source !== sourceFilter) return false;
-      if (tagFilter !== "all" && !normalizedAgentTags.some((tag) => tag.toLowerCase() === normalizeTag(tagFilter).toLowerCase())) {
+      if (tagFilter !== "all" && !normalizedAgentTags.some((tag) => tag.toLowerCase() === tagFilter.toLowerCase())) {
         return false;
       }
       if (
@@ -301,9 +483,14 @@ export default function AgentsPage() {
     });
   }, [agents, departmentFilter, query, sourceFilter, tagFilter]);
 
-  function showStatus(message: string, intent: "success" | "error") {
-    setStatusMessage(message);
-    setStatusIntent(intent);
+  function mergeAgentIntoState(nextAgent: AgentRecord) {
+    setAgents((current) => {
+      const hasExisting = current.some((item) => item.id === nextAgent.id);
+      const merged = hasExisting
+        ? current.map((item) => (item.id === nextAgent.id ? nextAgent : item))
+        : [nextAgent, ...current];
+      return sortByUpdated(merged);
+    });
   }
 
   function isCreator(agent: AgentRecord): boolean {
@@ -383,14 +570,12 @@ export default function AgentsPage() {
       uploadedByName: createdByName,
     }));
 
-    const updated = updateAgent(agent.id, {
+    const updatedAgent: AgentRecord = {
+      ...agent,
       attachments: [...(agent.attachments || []), ...added],
-    });
-
-    if (!updated) {
-      showStatus("Could not save attachments right now.", "error");
-      return;
-    }
+      updatedAt: now,
+    };
+    mergeAgentIntoState(updatedAgent);
 
     const rejectedCount = files.length - validFiles.length;
     if (rejectedCount > 0) {
@@ -409,19 +594,81 @@ export default function AgentsPage() {
     setEditingAgent(agent);
   }
 
-  function deleteAgent(agent: AgentRecord) {
+  async function deleteAgent(agent: AgentRecord) {
     if (!canManageAgent(agent)) {
       showStatus("You do not have permission to delete this agent.", "error");
       return;
     }
-    const deleted = removeAgent(agent.id);
-    if (!deleted) {
+
+    try {
+      const response = await fetch(`/api/agents/${encodeURIComponent(agent.id)}`, {
+        method: "DELETE",
+        headers: {
+          "x-user-upn": currentUser.upn,
+          "x-user-name": currentUser.name,
+        },
+      });
+      const payload = (await response.json().catch(() => null)) as AgentApiError | null;
+
+      if (!response.ok) {
+        const message = typeof payload?.error === "string" ? payload.error : "Could not delete this agent right now.";
+        showStatus(message, "error");
+        return;
+      }
+
+      setAgents((current) => current.filter((item) => item.id !== agent.id));
+      setSelectedAgentId((current) => (current === agent.id ? null : current));
+      setEditingAgent((current) => (current?.id === agent.id ? null : current));
+      showStatus("Agent deleted.", "success");
+    } catch {
       showStatus("Could not delete this agent right now.", "error");
+    }
+  }
+
+  async function markAgentOfficial(agent: AgentRecord) {
+    if (!isCurrentUserAdmin) {
+      showStatus("Only admins can mark agents as official.", "error");
       return;
     }
-    setSelectedAgentId((current) => (current === agent.id ? null : current));
-    setEditingAgent((current) => (current?.id === agent.id ? null : current));
-    showStatus("Agent deleted.", "success");
+    if (agent.isOfficial) {
+      return;
+    }
+
+    setMarkOfficialAgentId(agent.id);
+    try {
+      const response = await fetch(`/api/agents/${encodeURIComponent(agent.id)}/official`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-user-upn": currentUser.upn,
+          "x-user-name": currentUser.name,
+        },
+        body: JSON.stringify({ isOfficial: true }),
+      });
+      const payload = (await response.json().catch(() => null)) as unknown;
+
+      if (!response.ok) {
+        const message =
+          payload && typeof payload === "object" && typeof (payload as AgentApiError).error === "string"
+            ? ((payload as AgentApiError).error as string)
+            : "Could not update official status.";
+        showStatus(message, "error");
+        return;
+      }
+
+      const normalized = normalizeAgentFromApi(payload);
+      if (normalized) {
+        mergeAgentIntoState(normalized);
+      } else {
+        await loadAgents({ silent: true });
+      }
+
+      showStatus("Agent marked as official.", "success");
+    } catch {
+      showStatus("Could not update official status.", "error");
+    } finally {
+      setMarkOfficialAgentId(null);
+    }
   }
 
   return (
@@ -487,7 +734,9 @@ export default function AgentsPage() {
         </div>
 
         <Body1 className="prompt-results-meta" style={{ display: "block", marginBottom: 8 }}>
-          {filteredAgents.length} result{filteredAgents.length === 1 ? "" : "s"}
+          {isLoadingAgents
+            ? "Loading agents..."
+            : `${filteredAgents.length} result${filteredAgents.length === 1 ? "" : "s"}`}
         </Body1>
       </div>
 
@@ -516,6 +765,9 @@ export default function AgentsPage() {
         onCopyPrompt={copySamplePrompt}
         onAddAttachments={addAgentAttachments}
         canManage={!!selectedAgent && canManageAgent(selectedAgent)}
+        isAdmin={isCurrentUserAdmin}
+        isMarkOfficialLoading={markOfficialAgentId === selectedAgent?.id}
+        onMarkOfficial={markAgentOfficial}
         onEdit={openEditAgent}
         onDelete={deleteAgent}
       />
@@ -545,8 +797,14 @@ export default function AgentsPage() {
                 initialAgent={editingAgent}
                 onCancel={() => setEditingAgent(null)}
                 onSaved={(saved) => {
+                  const normalized = normalizeAgentFromApi(saved);
+                  if (normalized) {
+                    mergeAgentIntoState(normalized);
+                    setSelectedAgentId(normalized.id);
+                  } else {
+                    void loadAgents({ silent: true });
+                  }
                   setEditingAgent(null);
-                  setSelectedAgentId(saved.id);
                   showStatus("Agent updated.", "success");
                 }}
               />

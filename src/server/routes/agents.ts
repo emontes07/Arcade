@@ -1,232 +1,289 @@
 import express from "express";
-import fs from "fs";
-import path from "path";
 
-import { AGENT_CATALOG } from "../../Tab/data/appCatalog";
+import { AgentRecord } from "../../Tab/models/agent";
+import { COMMUNITY_DEPARTMENT, dedupeTags, normalizeDepartment, normalizeTag } from "../../data/taxonomy";
 import { isAdminRequest } from "../auth/adminAccess";
+import { getAgentsProvider } from "../data/AgentsDataProvider";
 import { getDataProviderMode } from "../data/providerFactory";
-import { graphFetch } from "../sharepoint/graphClient";
-import { getListId, getSiteId } from "../sharepoint/sharepointIds";
 
-type SharePointAgentItem = {
-  id?: unknown;
-  fields?: Record<string, unknown> | null;
+type CreateAgentBody = {
+  name?: unknown;
+  short?: unknown;
+  longDescription?: unknown;
+  iconUrl?: unknown;
+  screenshots?: unknown;
+  prompts?: unknown;
+  author?: unknown;
+  department?: unknown;
+  source?: unknown;
+  requirements?: unknown;
+  tags?: unknown;
+  agentUrl?: unknown;
+  isOfficial?: unknown;
+  createdByUpn?: unknown;
+  createdByName?: unknown;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  attachments?: unknown;
 };
 
-type AgentRecordResponse = {
-  id: string;
-  name: string;
-  agentUrl: string;
-  isOfficial: boolean;
-  source: "official" | "community";
-};
-
-type ToggleOfficialBody = {
+type UpdateOfficialBody = {
   isOfficial?: unknown;
 };
-
-const LOCAL_OVERRIDES_PATH = path.join(
-  process.cwd(),
-  "dist",
-  "uploads",
-  "agents-official-overrides.json"
-);
-const SHAREPOINT_ITEM_ID_PATTERN = /^\d+$/;
-const DEFAULT_AGENTS_LIST = "Agents";
-const AGENT_URL_FIELD_ALIASES = ["AgentUrl", "Agent_x0020_URL", "Agent_x0020_Url"] as const;
-const OFFICIAL_FIELD_ALIASES = ["IsOfficial", "Is_x0020_Official"] as const;
-const FIELD_LOOKUP_TTL_MS = 10 * 60 * 1000;
-const OFFICIAL_FIELD_MISSING_MESSAGE =
-  "Official field missing. Expected Is_x0020_Official or IsOfficial.";
-
-let cachedOfficialField: { value: string | null; expiresAt: number } | null = null;
 
 function toText(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function toBoolean(value: unknown, fallback = false): boolean {
-  if (typeof value === "boolean") return value;
-  if (typeof value === "number") return value !== 0;
+function toList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => toText(item))
+      .filter(Boolean);
+  }
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (!text) return [];
+    if (text.startsWith("[") && text.endsWith("]")) {
+      try {
+        const parsed = JSON.parse(text) as unknown;
+        if (Array.isArray(parsed)) {
+          return parsed
+            .map((item) => toText(item))
+            .filter(Boolean);
+        }
+      } catch {
+        // Fall through.
+      }
+    }
+    return text
+      .split(/[,\n]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function normalizeList(value: unknown): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of toList(value)) {
+    const normalized = item.trim();
+    const key = normalized.toLowerCase();
+    if (!normalized || seen.has(key)) continue;
+    seen.add(key);
+    result.push(normalized);
+  }
+  return result;
+}
+
+function normalizeTags(value: unknown): string[] {
+  return dedupeTags(
+    toList(value)
+      .map((item) => normalizeTag(item))
+      .filter(Boolean)
+  );
+}
+
+function normalizeSource(value: unknown, isOfficial: boolean): "official" | "community" {
+  if (isOfficial) return "official";
   const text = toText(value).toLowerCase();
-  if (!text) return fallback;
-  if (text === "true" || text === "1" || text === "yes") return true;
-  if (text === "false" || text === "0" || text === "no") return false;
-  return fallback;
+  if (text === "official") return "official";
+  return "community";
 }
 
-function ensureLocalOverridesDir(): void {
-  fs.mkdirSync(path.dirname(LOCAL_OVERRIDES_PATH), { recursive: true });
+function normalizeAttachments(value: unknown) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+      const maybe = item as Record<string, unknown>;
+      const name = toText(maybe.name);
+      const url = toText(maybe.url);
+      if (!name || !url) return null;
+      const size =
+        typeof maybe.size === "number" && Number.isFinite(maybe.size)
+          ? Math.max(0, maybe.size)
+          : undefined;
+      return {
+        id: toText(maybe.id) || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        name,
+        contentType: toText(maybe.contentType) || "application/octet-stream",
+        url,
+        size,
+        uploadedAt: toText(maybe.uploadedAt) || new Date().toISOString(),
+        uploadedByUpn: toText(maybe.uploadedByUpn) || "unknown@unknown",
+        uploadedByName: toText(maybe.uploadedByName) || "Unknown",
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => !!item);
 }
 
-function readLocalOfficialOverrides(): Record<string, boolean> {
-  ensureLocalOverridesDir();
-  try {
-    if (!fs.existsSync(LOCAL_OVERRIDES_PATH)) return {};
-    const raw = fs.readFileSync(LOCAL_OVERRIDES_PATH, "utf-8");
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    return Object.fromEntries(
-      Object.entries(parsed as Record<string, unknown>)
-        .map(([id, value]) => [toText(id), toBoolean(value)])
-        .filter(([id]) => !!id)
-    );
-  } catch {
-    return {};
-  }
-}
+function normalizeAgentBody(body: CreateAgentBody, existing?: AgentRecord): AgentRecord {
+  const now = new Date().toISOString();
+  const isOfficial = typeof body.isOfficial === "boolean"
+    ? body.isOfficial
+    : existing?.isOfficial === true;
 
-function writeLocalOfficialOverrides(next: Record<string, boolean>): void {
-  ensureLocalOverridesDir();
-  fs.writeFileSync(LOCAL_OVERRIDES_PATH, JSON.stringify(next, null, 2));
-}
+  const createdByUpn = toText(body.createdByUpn) || existing?.createdByUpn || "unknown@unknown";
+  const createdByName = toText(body.createdByName) || existing?.createdByName || "Unknown";
+  const department = normalizeDepartment(
+    toText(body.department) || existing?.department || COMMUNITY_DEPARTMENT
+  );
+  const source = normalizeSource(body.source, isOfficial);
+  const author = source === "official"
+    ? toText(body.author) || existing?.author || createdByName || createdByUpn
+    : COMMUNITY_DEPARTMENT;
 
-function getLocalAgents(): AgentRecordResponse[] {
-  const overrides = readLocalOfficialOverrides();
-  return AGENT_CATALOG.map((agent) => {
-    const id = toText(agent.id);
-    const name = toText(agent.name);
-    const agentUrl = toText(agent.agentUrl);
-    const isOfficial =
-      Object.prototype.hasOwnProperty.call(overrides, id)
-        ? toBoolean(overrides[id])
-        : agent.source === "official";
-    const source: AgentRecordResponse["source"] = isOfficial ? "official" : "community";
-    return {
-      id,
-      name,
-      agentUrl,
-      isOfficial,
-      source,
-    };
-  }).filter((agent) => !!agent.id && !!agent.name);
-}
-
-function getFieldValueByAliases(fields: Record<string, unknown>, aliases: readonly string[]): unknown {
-  for (const alias of aliases) {
-    if (Object.prototype.hasOwnProperty.call(fields, alias)) {
-      return fields[alias];
-    }
-  }
-  const lowered = new Map<string, unknown>();
-  for (const [key, value] of Object.entries(fields)) {
-    lowered.set(key.trim().toLowerCase(), value);
-  }
-  for (const alias of aliases) {
-    const value = lowered.get(alias.trim().toLowerCase());
-    if (typeof value !== "undefined") return value;
-  }
-  return undefined;
-}
-
-function resolveOfficialValue(fields: Record<string, unknown>): boolean {
-  const direct = fields.Is_x0020_Official ?? fields.IsOfficial;
-  if (typeof direct !== "undefined" && direct !== null) {
-    return toBoolean(direct, false);
-  }
-  const fallbackKey = Object.keys(fields).find((key) => /^is(_x0020_)?official\d*$/i.test(key));
-  if (fallbackKey) return toBoolean(fields[fallbackKey], false);
-  return false;
-}
-
-function toAgentResponse(item: SharePointAgentItem): AgentRecordResponse | null {
-  const id = toText(item.id);
-  const fields = (item.fields || {}) as Record<string, unknown>;
-  const name = toText(fields.Name) || toText(fields.Title) || (id ? `Agent ${id}` : "");
-  if (!id || !name) return null;
-  const agentUrl = toText(getFieldValueByAliases(fields, AGENT_URL_FIELD_ALIASES));
-  const isOfficial = resolveOfficialValue(fields);
   return {
-    id,
-    name,
-    agentUrl,
+    id: existing?.id || "",
+    name: toText(body.name) || existing?.name || "",
+    short: toText(body.short) || existing?.short || "",
+    longDescription: toText(body.longDescription) || existing?.longDescription || undefined,
+    iconUrl: toText(body.iconUrl) || existing?.iconUrl || undefined,
+    screenshots: normalizeList(body.screenshots ?? existing?.screenshots ?? []),
+    prompts: normalizeList(body.prompts ?? existing?.prompts ?? []),
+    author,
+    department,
+    source,
+    requirements: normalizeList(body.requirements ?? existing?.requirements ?? []),
+    tags: normalizeTags(body.tags ?? existing?.tags ?? []),
+    agentUrl: toText(body.agentUrl) || existing?.agentUrl || "",
     isOfficial,
-    source: isOfficial ? "official" : "community",
+    createdByUpn,
+    createdByName,
+    createdAt: toText(body.createdAt) || existing?.createdAt || now,
+    updatedAt: toText(body.updatedAt) || now,
+    attachments: normalizeAttachments(body.attachments ?? existing?.attachments ?? []),
   };
 }
 
-async function getSharePointContext(): Promise<{ siteId: string; listId: string }> {
-  const siteId = await getSiteId();
-  const listName = toText(process.env.SHAREPOINT_AGENTS_LIST) || DEFAULT_AGENTS_LIST;
-  const listId = await getListId(listName);
-  return { siteId, listId };
+function isValidationError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const maybe = error as { code?: string };
+  return maybe.code === "VALIDATION_ERROR";
 }
 
-async function resolveAgentsOfficialFieldInternalName(
-  siteId: string,
-  listId: string
-): Promise<string | null> {
-  const now = Date.now();
-  if (cachedOfficialField && cachedOfficialField.expiresAt > now) {
-    return cachedOfficialField.value;
-  }
-
-  const payload = (await graphFetch(
-    `/sites/${siteId}/lists/${listId}/columns?$select=name,displayName,internalName,staticName&$top=500`
-  )) as { value?: Record<string, unknown>[] } | null;
-  const columns = Array.isArray(payload?.value) ? payload.value : [];
-
-  const allNames: string[] = [];
-  for (const column of columns) {
-    const candidates = [
-      toText(column.name),
-      toText(column.internalName),
-      toText(column.staticName),
-      toText(column.displayName),
-    ].filter(Boolean);
-    allNames.push(...candidates);
-  }
-
-  let resolved: string | null = null;
-  const lowered = new Map<string, string>();
-  for (const name of allNames) {
-    const key = name.toLowerCase();
-    if (!lowered.has(key)) lowered.set(key, name);
-  }
-
-  for (const alias of OFFICIAL_FIELD_ALIASES) {
-    const match = lowered.get(alias.toLowerCase());
-    if (match) {
-      resolved = match;
-      break;
-    }
-  }
-
-  if (!resolved) {
-    const fallback = allNames.find((name) => /^is(_x0020_)?official\d*$/i.test(name));
-    if (fallback) resolved = fallback;
-  }
-
-  cachedOfficialField = {
-    value: resolved,
-    expiresAt: now + FIELD_LOOKUP_TTL_MS,
-  };
-  return resolved;
-}
-
-async function getSharePointAgents(): Promise<AgentRecordResponse[]> {
-  const { siteId, listId } = await getSharePointContext();
-  const payload = (await graphFetch(
-    `/sites/${siteId}/lists/${listId}/items?$expand=fields&$top=500`
-  )) as { value?: SharePointAgentItem[] } | null;
-  const items = Array.isArray(payload?.value) ? payload.value : [];
-  return items
-    .map((item) => toAgentResponse(item))
-    .filter((agent): agent is AgentRecordResponse => !!agent)
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+function isSchemaMismatch(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const maybe = error as { code?: string };
+  return maybe.code === "SCHEMA_MISMATCH";
 }
 
 export function registerAgentsRoutes(ex: any) {
   const router = express.Router();
-  router.use(express.json({ limit: "1mb" }));
+
+  router.use(express.json({ limit: "20mb" }));
+  router.use((_req, res, next) => {
+    res.setHeader("x-data-provider", getDataProviderMode());
+    next();
+  });
 
   router.get("/", async (_req, res) => {
     try {
-      const mode = getDataProviderMode();
-      const agents = mode === "sharepoint" ? await getSharePointAgents() : getLocalAgents();
+      const provider = getAgentsProvider(getDataProviderMode());
+      const agents = await provider.getAgents();
       return res.status(200).json(agents);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to list agents";
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  router.post("/", async (req, res) => {
+    const body = (req.body || {}) as CreateAgentBody;
+    const normalized = normalizeAgentBody(body);
+
+    if (!normalized.name || !normalized.short || !normalized.agentUrl) {
+      return res.status(400).json({
+        error: "Validation failed",
+        required: ["name", "short", "agentUrl"],
+      });
+    }
+    if (!normalized.tags || normalized.tags.length === 0) {
+      return res.status(400).json({
+        error: "Validation failed",
+        required: ["tags"],
+      });
+    }
+
+    try {
+      const provider = getAgentsProvider(getDataProviderMode());
+      const created = await provider.createAgent(normalized);
+      return res.status(201).json(created);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to create agent";
+      if (isValidationError(error)) {
+        return res.status(400).json({ error: message });
+      }
+      if (isSchemaMismatch(error)) {
+        return res.status(500).json({ error: message });
+      }
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  router.put("/:id", async (req, res) => {
+    const id = toText(req.params.id);
+    if (!id) {
+      return res.status(400).json({ error: "Missing agent id" });
+    }
+
+    try {
+      const provider = getAgentsProvider(getDataProviderMode());
+      const current = await provider.getAgentById(id);
+      if (!current) {
+        return res.status(404).json({ error: "Agent not found" });
+      }
+
+      const body = (req.body || {}) as CreateAgentBody;
+      const normalized = normalizeAgentBody(body, current);
+
+      if (!normalized.name || !normalized.short || !normalized.agentUrl) {
+        return res.status(400).json({
+          error: "Validation failed",
+          required: ["name", "short", "agentUrl"],
+        });
+      }
+      if (!normalized.tags || normalized.tags.length === 0) {
+        return res.status(400).json({
+          error: "Validation failed",
+          required: ["tags"],
+        });
+      }
+
+      const updated = await provider.updateAgent(id, normalized);
+      if (!updated) {
+        return res.status(404).json({ error: "Agent not found" });
+      }
+      return res.status(200).json(updated);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to update agent";
+      if (isValidationError(error)) {
+        return res.status(400).json({ error: message });
+      }
+      if (isSchemaMismatch(error)) {
+        return res.status(500).json({ error: message });
+      }
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  router.delete("/:id", async (req, res) => {
+    const id = toText(req.params.id);
+    if (!id) {
+      return res.status(400).json({ error: "Missing agent id" });
+    }
+
+    try {
+      const provider = getAgentsProvider(getDataProviderMode());
+      const deleted = await provider.deleteAgent(id);
+      if (!deleted) {
+        return res.status(404).json({ error: "Agent not found" });
+      }
+      return res.status(200).json({ ok: true, id });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to delete agent";
       return res.status(500).json({ error: message });
     }
   });
@@ -236,71 +293,27 @@ export function registerAgentsRoutes(ex: any) {
       return res.status(403).json({ error: "Access denied" });
     }
 
-    const agentId = toText(req.params.id);
-    if (!agentId) {
+    const id = toText(req.params.id);
+    if (!id) {
       return res.status(400).json({ error: "Missing agent id" });
     }
 
-    const body = (req.body || {}) as ToggleOfficialBody;
+    const body = (req.body || {}) as UpdateOfficialBody;
     if (typeof body.isOfficial !== "boolean") {
       return res.status(400).json({ error: "Validation failed", required: ["isOfficial"] });
     }
 
-    const mode = getDataProviderMode();
-
-    if (mode === "sharepoint") {
-      if (!SHAREPOINT_ITEM_ID_PATTERN.test(agentId)) {
-        return res
-          .status(400)
-          .json({ error: "Invalid SharePoint item id. This agent is not backed by SharePoint." });
+    try {
+      const provider = getAgentsProvider(getDataProviderMode());
+      const updated = await provider.setOfficial(id, body.isOfficial);
+      if (!updated) {
+        return res.status(404).json({ error: "Agent not found" });
       }
-
-      try {
-        const { siteId, listId } = await getSharePointContext();
-        const officialField = await resolveAgentsOfficialFieldInternalName(siteId, listId);
-        if (!officialField) {
-          return res.status(500).json({ error: OFFICIAL_FIELD_MISSING_MESSAGE });
-        }
-
-        await graphFetch(`/sites/${siteId}/lists/${listId}/items/${encodeURIComponent(agentId)}/fields`, {
-          method: "PATCH",
-          body: JSON.stringify({ [officialField]: body.isOfficial }),
-        });
-
-        const payload = (await graphFetch(
-          `/sites/${siteId}/lists/${listId}/items/${encodeURIComponent(agentId)}?$expand=fields`
-        )) as SharePointAgentItem | null;
-        const mapped = payload ? toAgentResponse(payload) : null;
-        if (!mapped) {
-          return res.status(404).json({ error: "Agent not found" });
-        }
-        return res.status(200).json(mapped);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "Failed to update official status";
-        if (/not found/i.test(message)) {
-          return res.status(404).json({ error: "Agent not found" });
-        }
-        return res.status(500).json({ error: message });
-      }
+      return res.status(200).json(updated);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to update official status";
+      return res.status(500).json({ error: message });
     }
-
-    const localAgents = getLocalAgents();
-    const current = localAgents.find((agent) => agent.id === agentId);
-    if (!current) {
-      return res.status(404).json({ error: "Agent not found" });
-    }
-
-    const overrides = readLocalOfficialOverrides();
-    overrides[agentId] = body.isOfficial;
-    writeLocalOfficialOverrides(overrides);
-
-    const updated = getLocalAgents().find((agent) => agent.id === agentId) || {
-      ...current,
-      isOfficial: body.isOfficial,
-      source: body.isOfficial ? "official" as const : "community" as const,
-    };
-
-    return res.status(200).json(updated);
   });
 
   ex.use("/api/agents", router);

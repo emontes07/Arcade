@@ -7,13 +7,17 @@ module.exports = {
   bundle: false,
   sourcemap: true,
   treeshake: true,
-  splitting: true,
-  clean: true,
+  // Keep output layout stable for nodemon runtime requires.
+  splitting: false,
+  // Avoid intermittent clean-time unlink/race issues in watch mode.
+  clean: false,
   outDir: "dist",
   format: ["cjs", "esm"],
   entry: [
     "src/index.ts",
+    "src/server/auth/*.ts",
     "src/server/routes/admin.ts",
+    "src/server/routes/agents.ts",
     "src/server/routes/prompts.ts",
     "src/server/data/*.ts",
     "src/server/sharepoint/*.ts",

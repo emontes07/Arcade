@@ -25,6 +25,7 @@ export type AgentRecord = {
   requirements: string[];
   tags: string[];
   agentUrl: string;
+  isOfficial?: boolean;
   createdByUpn?: string;
   createdByName?: string;
   createdAt: string;

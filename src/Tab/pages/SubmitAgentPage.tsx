@@ -18,7 +18,6 @@ import {
   Title1,
   makeStyles,
 } from "@fluentui/react-components";
-import { addAgent, updateAgent } from "../data/agentsStore";
 import { useAppSettings } from "../hooks/useAppSettings";
 import { useCurrentUser } from "../hooks/useCurrentUser";
 import { AgentAttachmentRecord, AgentRecord } from "../models/agent";
@@ -232,6 +231,11 @@ function filenameFromUrl(url: string, fallback: string): string {
 
 function isBlobUrl(url: string): boolean {
   return (url || "").startsWith("blob:");
+}
+
+function isPersistableUrl(url: string): boolean {
+  const value = (url || "").trim();
+  return !!value && !value.startsWith("blob:") && !value.startsWith("data:");
 }
 
 function toPendingFromUrl(url: string, fallbackName: string, index: number): PendingFile {
@@ -521,7 +525,7 @@ export default function SubmitAgentPage({
     setTouched({ name: false, short: false, agentUrl: false, tags: false });
   }
 
-  function submitAgent() {
+  async function submitAgent() {
     setShowErrors(true);
     if (hasErrors) {
       setStatusIntent("error");
@@ -535,8 +539,14 @@ export default function SubmitAgentPage({
     const base = mode === "edit" ? initialAgent : null;
     const source = base?.source || "community";
 
-    const screenshots = Array.from(new Set(form.screenshotFiles.map((item) => item.url)));
-    const iconUrl = form.iconFile?.url || undefined;
+    const screenshots = Array.from(
+      new Set(
+        form.screenshotFiles
+          .map((item) => item.url)
+          .filter(isPersistableUrl)
+      )
+    );
+    const iconUrl = isPersistableUrl(form.iconFile?.url || "") ? form.iconFile?.url : undefined;
 
     const attachments: AgentAttachmentRecord[] = form.attachments.map((file) => ({
       id: file.id,
@@ -563,37 +573,66 @@ export default function SubmitAgentPage({
       requirements: splitLines(form.requirementsText),
       tags: dedupeTagsCaseInsensitive(form.tags),
       agentUrl: form.agentUrl.trim(),
-      attachments,
       createdByUpn: base?.createdByUpn || createdByUpn,
       createdByName: base?.createdByName || createdByName,
       createdAt: base?.createdAt || now,
       updatedAt: now,
+      attachments: attachments.filter((attachment) => isPersistableUrl(attachment.url)),
     };
 
-    let saved: AgentRecord | null = null;
+    try {
+      const method = mode === "edit" ? "PUT" : "POST";
+      const endpoint = mode === "edit" && base
+        ? `/api/agents/${encodeURIComponent(base.id)}`
+        : "/api/agents";
 
-    if (mode === "edit" && base) {
-      saved = updateAgent(base.id, record);
-      if (!saved) {
+      const response = await fetch(endpoint, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          "x-user-upn": currentUser.upn,
+          "x-user-name": currentUser.name,
+        },
+        body: JSON.stringify(record),
+      });
+
+      const payload = (await response.json().catch(() => null)) as
+        | (AgentRecord & { error?: unknown })
+        | { error?: unknown }
+        | null;
+
+      if (!response.ok) {
+        const message =
+          payload && typeof payload === "object" && typeof payload.error === "string"
+            ? payload.error
+            : mode === "edit"
+              ? "Could not save agent changes right now."
+              : "Could not submit agent right now.";
         setStatusIntent("error");
-        setStatusMessage("Could not save agent changes right now.");
+        setStatusMessage(message);
         return;
       }
-    } else {
-      saved = addAgent(record);
-    }
 
-    setStatusIntent("success");
-    setStatusMessage(mode === "edit" ? "Agent updated." : "Agent submitted.");
-    setShowErrors(false);
-    setTouched({ name: false, short: false, agentUrl: false, tags: false });
+      const saved = payload as AgentRecord;
+      setStatusIntent("success");
+      setStatusMessage(mode === "edit" ? "Agent updated." : "Agent submitted.");
+      setShowErrors(false);
+      setTouched({ name: false, short: false, agentUrl: false, tags: false });
 
-    if (mode === "create") {
-      setForm(EMPTY_FORM);
-    }
+      if (mode === "create") {
+        setForm(EMPTY_FORM);
+      }
 
-    if (saved && onSaved) {
-      onSaved(saved, mode);
+      if (saved && onSaved) {
+        onSaved(saved, mode);
+      }
+    } catch {
+      setStatusIntent("error");
+      setStatusMessage(
+        mode === "edit"
+          ? "Could not save agent changes right now."
+          : "Could not submit agent right now."
+      );
     }
   }
 
