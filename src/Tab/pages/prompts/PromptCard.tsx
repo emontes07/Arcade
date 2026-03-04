@@ -231,6 +231,14 @@ export default function PromptCard(props: Props) {
         <Button appearance="primary" onClick={() => props.onShare(prompt)}>
           Share
         </Button>
+        {!!(prompt.agentUrl || "").trim() && (
+          <Button
+            appearance="secondary"
+            onClick={() => window.open(prompt.agentUrl, "_blank", "noopener,noreferrer")}
+          >
+            Open agent
+          </Button>
+        )}
         <Button appearance="subtle" onClick={() => props.onDetails(prompt)}>
           Details
         </Button>

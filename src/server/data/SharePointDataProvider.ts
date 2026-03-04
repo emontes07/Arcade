@@ -28,9 +28,9 @@ type PromptFieldLookup = {
 const ATTACHMENTS_LIBRARY_NAME = "Attachments";
 const ATTACHMENT_URLS_FIELD = "AttachmentUrls";
 const OFFICIAL_FIELDS = ["Is_x0020_Official", "IsOfficial"] as const;
-const AGENT_ID_FIELD_ALIASES = ["AgentId", "Agent Id", "AgentID", "Agent_x0020_Id"] as const;
-const AGENT_NAME_FIELD_ALIASES = ["AgentName", "Agent Name", "Agent_x0020_Name"] as const;
-const AGENT_URL_FIELD_ALIASES = ["AgentUrl", "Agent URL", "Agent_x0020_Url"] as const;
+const AGENT_ID_FIELD_ALIASES = ["Agent_x0020_Id", "AgentId", "Agent Id", "AgentID"] as const;
+const AGENT_NAME_FIELD_ALIASES = ["Agent_x0020_Name", "AgentName", "Agent Name"] as const;
+const AGENT_URL_FIELD_ALIASES = ["Agent_x0020_URL", "Agent_x0020_Url", "AgentUrl", "Agent URL"] as const;
 const SHAREPOINT_ITEM_ID_PATTERN = /^\d+$/;
 const OFFICIAL_FIELD_MISSING_MESSAGE =
   "Official field missing. Expected Is_x0020_Official or IsOfficial.";
