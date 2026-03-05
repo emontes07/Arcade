@@ -40,6 +40,7 @@ type PendingFile = {
   contentType: string;
   size: number;
   url: string;
+  file?: File;
   uploadedAt?: string;
   uploadedByUpn?: string;
   uploadedByName?: string;
@@ -143,6 +144,10 @@ const useStyles = makeStyles({
   },
 });
 
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+const ALLOWED_IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+const ALLOWED_ATTACHMENT_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf"]);
+
 function uid() {
   return crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 }
@@ -196,14 +201,28 @@ function formatBytes(size: number): string {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function extensionFromFileName(name: string): string {
+  const trimmed = (name || "").trim().toLowerCase();
+  const index = trimmed.lastIndexOf(".");
+  if (index < 0) return "";
+  return trimmed.slice(index);
+}
+
 function isImageFile(file: File): boolean {
-  return (file.type || "").toLowerCase().startsWith("image/");
+  const mime = (file.type || "").toLowerCase();
+  if (mime.startsWith("image/")) return true;
+  return ALLOWED_IMAGE_EXTENSIONS.has(extensionFromFileName(file.name));
 }
 
 function isAllowedAttachment(file: File): boolean {
   const mime = (file.type || "").toLowerCase();
-  if (mime.startsWith("image/")) return true;
-  return file.name.toLowerCase().endsWith(".pdf");
+  if (mime.startsWith("image/")) {
+    return ALLOWED_ATTACHMENT_EXTENSIONS.has(extensionFromFileName(file.name));
+  }
+  if (mime === "application/pdf") {
+    return true;
+  }
+  return extensionFromFileName(file.name) === ".pdf";
 }
 
 function guessContentTypeFromName(name: string): string {
@@ -403,6 +422,7 @@ export default function SubmitAgentPage({
         contentType: file.type || "application/octet-stream",
         size: file.size,
         url: objectUrl,
+        file,
       };
     });
   }
@@ -410,12 +430,22 @@ export default function SubmitAgentPage({
   function onSelectIconFile(event: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? []);
     event.target.value = "";
-    if (files.length === 0) return;
+    if (files.length === 0) {
+      console.warn("[submit-agent] icon picker changed with no files selected");
+      setStatusIntent("error");
+      setStatusMessage("No icon file selected.");
+      return;
+    }
 
     const [first] = files;
     if (!first || !isImageFile(first)) {
       setStatusIntent("error");
       setStatusMessage("Only image files are supported for the icon.");
+      return;
+    }
+    if (first.size > MAX_UPLOAD_BYTES) {
+      setStatusIntent("error");
+      setStatusMessage("File too large (max 4MB).");
       return;
     }
 
@@ -429,12 +459,18 @@ export default function SubmitAgentPage({
   function onSelectScreenshotFiles(event: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? []);
     event.target.value = "";
-    if (files.length === 0) return;
+    if (files.length === 0) {
+      console.warn("[submit-agent] screenshot picker changed with no files selected");
+      setStatusIntent("error");
+      setStatusMessage("No screenshot files selected.");
+      return;
+    }
 
-    const valid = files.filter(isImageFile);
+    const tooLarge = files.filter((file) => file.size > MAX_UPLOAD_BYTES);
+    const valid = files.filter((file) => isImageFile(file) && file.size <= MAX_UPLOAD_BYTES);
     if (valid.length === 0) {
       setStatusIntent("error");
-      setStatusMessage("Only image files are supported for screenshots.");
+      setStatusMessage(tooLarge.length > 0 ? "File too large (max 4MB)." : "Only image files are supported for screenshots.");
       return;
     }
 
@@ -445,18 +481,27 @@ export default function SubmitAgentPage({
     if (skipped > 0) {
       setStatusIntent("success");
       setStatusMessage(`Added ${pending.length} screenshot(s). Skipped ${skipped} unsupported file(s).`);
+    } else {
+      setStatusIntent("success");
+      setStatusMessage(`Added ${pending.length} screenshot(s).`);
     }
   }
 
   function onSelectAttachments(event: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? []);
     event.target.value = "";
-    if (files.length === 0) return;
+    if (files.length === 0) {
+      console.warn("[submit-agent] attachment picker changed with no files selected");
+      setStatusIntent("error");
+      setStatusMessage("No attachment files selected.");
+      return;
+    }
 
-    const valid = files.filter(isAllowedAttachment);
+    const tooLarge = files.filter((file) => file.size > MAX_UPLOAD_BYTES);
+    const valid = files.filter((file) => isAllowedAttachment(file) && file.size <= MAX_UPLOAD_BYTES);
     if (valid.length === 0) {
       setStatusIntent("error");
-      setStatusMessage("Only image and PDF files are supported for attachments.");
+      setStatusMessage(tooLarge.length > 0 ? "File too large (max 4MB)." : "Only image and PDF files are supported for attachments.");
       return;
     }
 
@@ -467,6 +512,9 @@ export default function SubmitAgentPage({
     if (skipped > 0) {
       setStatusIntent("success");
       setStatusMessage(`Added ${pending.length} attachment(s). Skipped ${skipped} unsupported file(s).`);
+    } else {
+      setStatusIntent("success");
+      setStatusMessage(`Added ${pending.length} attachment(s).`);
     }
   }
 
@@ -495,6 +543,22 @@ export default function SubmitAgentPage({
       "attachments",
       form.attachments.filter((_, current) => current !== index)
     );
+  }
+
+  function openPicker(ref: React.RefObject<HTMLInputElement>, label: string) {
+    if (!ref.current) {
+      console.warn(`[submit-agent] ${label} picker ref is unavailable`);
+      setStatusIntent("error");
+      setStatusMessage(`${label} picker is not available right now.`);
+      return;
+    }
+    try {
+      ref.current.click();
+    } catch (error) {
+      console.warn(`[submit-agent] failed to open ${label} picker`, error);
+      setStatusIntent("error");
+      setStatusMessage(`Could not open ${label} picker.`);
+    }
   }
 
   const errors = {
@@ -542,22 +606,29 @@ export default function SubmitAgentPage({
     const screenshots = Array.from(
       new Set(
         form.screenshotFiles
+          .filter((item) => !item.file)
           .map((item) => item.url)
           .filter(isPersistableUrl)
       )
     );
-    const iconUrl = isPersistableUrl(form.iconFile?.url || "") ? form.iconFile?.url : undefined;
+    const iconUrl =
+      form.iconFile && !form.iconFile.file && isPersistableUrl(form.iconFile.url)
+        ? form.iconFile.url
+        : undefined;
 
-    const attachments: AgentAttachmentRecord[] = form.attachments.map((file) => ({
-      id: file.id,
-      name: file.name,
-      contentType: file.contentType,
-      url: file.url,
-      size: file.size > 0 ? file.size : undefined,
-      uploadedAt: file.uploadedAt || now,
-      uploadedByUpn: file.uploadedByUpn || createdByUpn,
-      uploadedByName: file.uploadedByName || createdByName,
-    }));
+    const existingAttachments: AgentAttachmentRecord[] = form.attachments
+      .filter((file) => !file.file)
+      .map((file) => ({
+        id: file.id,
+        name: file.name,
+        contentType: file.contentType,
+        url: file.url,
+        size: file.size > 0 ? file.size : undefined,
+        uploadedAt: file.uploadedAt || now,
+        uploadedByUpn: file.uploadedByUpn || createdByUpn,
+        uploadedByName: file.uploadedByName || createdByName,
+      }))
+      .filter((attachment) => isPersistableUrl(attachment.url));
 
     const record: AgentRecord = {
       id: base?.id || uid(),
@@ -577,7 +648,7 @@ export default function SubmitAgentPage({
       createdByName: base?.createdByName || createdByName,
       createdAt: base?.createdAt || now,
       updatedAt: now,
-      attachments: attachments.filter((attachment) => isPersistableUrl(attachment.url)),
+      attachments: existingAttachments,
     };
 
     try {
@@ -613,9 +684,135 @@ export default function SubmitAgentPage({
         return;
       }
 
-      const saved = payload as AgentRecord;
-      setStatusIntent("success");
-      setStatusMessage(mode === "edit" ? "Agent updated." : "Agent submitted.");
+      const uploadAgentIcon = async (agentId: string, file: File): Promise<AgentRecord | null> => {
+        const formData = new FormData();
+        formData.append("file", file, file.name);
+        const iconResponse = await fetch(`/api/agents/${encodeURIComponent(agentId)}/icon`, {
+          method: "POST",
+          headers: {
+            "x-user-upn": currentUser.upn,
+            "x-user-name": currentUser.name,
+          },
+          body: formData,
+        });
+        const iconPayload = (await iconResponse.json().catch(() => null)) as
+          | (AgentRecord & { error?: unknown })
+          | { error?: unknown }
+          | null;
+        if (!iconResponse.ok) {
+          const message =
+            iconPayload && typeof iconPayload === "object" && typeof iconPayload.error === "string"
+              ? iconPayload.error
+              : "Agent icon upload failed.";
+          throw new Error(message);
+        }
+        return iconPayload as AgentRecord;
+      };
+
+      const uploadAttachment = async (agentId: string, file: File): Promise<AgentRecord | null> => {
+        const formData = new FormData();
+        formData.append("file", file, file.name);
+        const attachmentResponse = await fetch(`/api/agents/${encodeURIComponent(agentId)}/attachments`, {
+          method: "POST",
+          headers: {
+            "x-user-upn": currentUser.upn,
+            "x-user-name": currentUser.name,
+          },
+          body: formData,
+        });
+        const attachmentPayload = (await attachmentResponse.json().catch(() => null)) as
+          | (AgentRecord & { error?: unknown })
+          | { error?: unknown }
+          | null;
+        if (!attachmentResponse.ok) {
+          const message =
+            attachmentPayload &&
+            typeof attachmentPayload === "object" &&
+            typeof attachmentPayload.error === "string"
+              ? attachmentPayload.error
+              : "Attachment upload failed.";
+          throw new Error(message);
+        }
+        return attachmentPayload as AgentRecord;
+      };
+
+      const uploadScreenshot = async (agentId: string, file: File): Promise<AgentRecord | null> => {
+        const formData = new FormData();
+        formData.append("file", file, file.name);
+        const screenshotResponse = await fetch(`/api/agents/${encodeURIComponent(agentId)}/screenshots`, {
+          method: "POST",
+          headers: {
+            "x-user-upn": currentUser.upn,
+            "x-user-name": currentUser.name,
+          },
+          body: formData,
+        });
+        const screenshotPayload = (await screenshotResponse.json().catch(() => null)) as
+          | (AgentRecord & { error?: unknown })
+          | { error?: unknown }
+          | null;
+        if (!screenshotResponse.ok) {
+          const message =
+            screenshotPayload &&
+            typeof screenshotPayload === "object" &&
+            typeof screenshotPayload.error === "string"
+              ? screenshotPayload.error
+              : "Screenshot upload failed.";
+          throw new Error(message);
+        }
+        return screenshotPayload as AgentRecord;
+      };
+
+      let saved = payload as AgentRecord;
+      const selectedIconFile = form.iconFile?.file || null;
+      const pendingScreenshotFiles = form.screenshotFiles
+        .filter((item) => !!item.file)
+        .map((item) => item.file as File);
+      const pendingAttachmentFiles = form.attachments
+        .filter((item) => !!item.file)
+        .map((item) => item.file as File);
+
+      let uploadFailureMessage: string | null = null;
+      try {
+        if (selectedIconFile) {
+          setStatusIntent("success");
+          setStatusMessage("Uploading icon...");
+          const iconUpdated = await uploadAgentIcon(saved.id, selectedIconFile);
+          if (iconUpdated) {
+            saved = iconUpdated;
+          }
+        }
+        for (let index = 0; index < pendingScreenshotFiles.length; index += 1) {
+          const file = pendingScreenshotFiles[index];
+          setStatusIntent("success");
+          setStatusMessage(`Uploading screenshot ${index + 1}/${pendingScreenshotFiles.length}...`);
+          const updated = await uploadScreenshot(saved.id, file);
+          if (updated) {
+            saved = updated;
+          }
+        }
+        for (let index = 0; index < pendingAttachmentFiles.length; index += 1) {
+          const file = pendingAttachmentFiles[index];
+          setStatusIntent("success");
+          setStatusMessage(`Uploading attachment ${index + 1}/${pendingAttachmentFiles.length}...`);
+          const updated = await uploadAttachment(saved.id, file);
+          if (updated) {
+            saved = updated;
+          }
+        }
+      } catch (uploadError) {
+        uploadFailureMessage = uploadError instanceof Error
+          ? uploadError.message
+          : "Agent saved, but file upload failed.";
+      }
+
+      if (uploadFailureMessage) {
+        setStatusIntent("error");
+        setStatusMessage(uploadFailureMessage);
+      } else {
+        setStatusIntent("success");
+        setStatusMessage(mode === "edit" ? "Agent updated." : "Agent submitted.");
+      }
       setShowErrors(false);
       setTouched({ name: false, short: false, agentUrl: false, tags: false });
 
@@ -767,7 +964,7 @@ export default function SubmitAgentPage({
                     }}
                     placeholder="Add custom tag"
                   />
-                  <Button appearance="secondary" onClick={addCustomTag}>
+                  <Button type="button" appearance="secondary" onClick={addCustomTag}>
                     Add tag
                   </Button>
                 </div>
@@ -777,6 +974,7 @@ export default function SubmitAgentPage({
                     <span key={tag} className={styles.tagChip}>
                       {tag}
                       <Button
+                        type="button"
                         className={styles.removeTagButton}
                         appearance="transparent"
                         size="small"
@@ -820,11 +1018,11 @@ export default function SubmitAgentPage({
                 />
 
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <Button appearance="secondary" onClick={() => iconInputRef.current?.click()}>
+                  <Button type="button" appearance="secondary" onClick={() => openPicker(iconInputRef, "Icon")}>
                     Choose icon
                   </Button>
                   {form.iconFile && (
-                    <Button appearance="subtle" onClick={removeIcon}>
+                    <Button type="button" appearance="subtle" onClick={removeIcon}>
                       Remove icon
                     </Button>
                   )}
@@ -856,7 +1054,7 @@ export default function SubmitAgentPage({
                   onChange={onSelectScreenshotFiles}
                 />
 
-                <Button appearance="secondary" onClick={() => screenshotInputRef.current?.click()}>
+                <Button type="button" appearance="secondary" onClick={() => openPicker(screenshotInputRef, "Screenshot")}>
                   Add screenshot files
                 </Button>
 
@@ -872,7 +1070,7 @@ export default function SubmitAgentPage({
                           </Text>
                           <Text size={100}>{formatBytes(file.size)}</Text>
                         </div>
-                        <Button appearance="subtle" size="small" onClick={() => removeScreenshotAt(index)}>
+                        <Button type="button" appearance="subtle" size="small" onClick={() => removeScreenshotAt(index)}>
                           Remove
                         </Button>
                       </li>
@@ -893,7 +1091,7 @@ export default function SubmitAgentPage({
                   onChange={onSelectAttachments}
                 />
 
-                <Button appearance="secondary" onClick={() => attachmentsInputRef.current?.click()}>
+                <Button type="button" appearance="secondary" onClick={() => openPicker(attachmentsInputRef, "Attachment")}>
                   Add files
                 </Button>
 
@@ -909,7 +1107,7 @@ export default function SubmitAgentPage({
                           </Text>
                           <Text size={100}>{formatBytes(file.size)}</Text>
                         </div>
-                        <Button appearance="subtle" size="small" onClick={() => removeAttachmentAt(index)}>
+                        <Button type="button" appearance="subtle" size="small" onClick={() => removeAttachmentAt(index)}>
                           Remove
                         </Button>
                       </li>
@@ -925,14 +1123,14 @@ export default function SubmitAgentPage({
         <CardFooter>
           <div style={{ display: "flex", width: "100%", justifyContent: "flex-end", gap: 8 }}>
             {onCancel && (
-              <Button appearance="secondary" onClick={onCancel}>
+              <Button type="button" appearance="secondary" onClick={onCancel}>
                 Cancel
               </Button>
             )}
-            <Button appearance="secondary" onClick={resetForm}>
+            <Button type="button" appearance="secondary" onClick={resetForm}>
               {mode === "edit" ? "Reset" : "Clear"}
             </Button>
-            <Button appearance="primary" onClick={submitAgent}>
+            <Button type="button" appearance="primary" onClick={submitAgent}>
               {submitLabel}
             </Button>
           </div>

@@ -194,7 +194,7 @@ type ApiErrorPayload = {
 
 type ProviderMode = "local" | "sharepoint" | "unknown";
 const SHAREPOINT_WRITE_ERROR_MESSAGE =
-  "SharePoint write failed. Images/attachments are not supported yet. See console for details.";
+  "SharePoint write failed. Please try again. See console for details.";
 
 function normalizeProviderMode(value: string | null): ProviderMode {
   const normalized = (value || "").trim().toLowerCase();
@@ -1062,11 +1062,14 @@ export default function PromptsPage() {
     let uploadedCount = 0;
     let failedCount = 0;
 
-    for (const file of files) {
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index];
       const formData = new FormData();
       formData.append("file", file);
       formData.append("uploadedByUpn", currentUser.upn);
       formData.append("uploadedByName", currentUser.name);
+      setStatusMessage(`Uploading attachment ${index + 1}/${files.length}...`);
+      setStatusIntent("success");
 
       try {
         const uploadResponse = await fetch(`/api/prompts/${encodeURIComponent(promptId)}/attachments`, {
@@ -1077,9 +1080,18 @@ export default function PromptsPage() {
         if (uploadResponse.ok) {
           uploadedCount += 1;
         } else {
+          const payload = (await uploadResponse.json().catch(() => null)) as ApiErrorPayload | null;
+          const message = payload && typeof payload.error === "string" ? payload.error : "Attachment upload failed.";
+          console.warn("[prompts] attachment upload failed", {
+            promptId,
+            fileName: file.name,
+            status: uploadResponse.status,
+            message,
+          });
           failedCount += 1;
         }
       } catch {
+        console.warn("[prompts] attachment upload request failed", { promptId, fileName: file.name });
         failedCount += 1;
       }
     }

@@ -43,9 +43,9 @@ const FIELD_ALIASES = {
   createdByName: ["CreatedByName"] as const,
   createdAt: ["CreatedAt"] as const,
   updatedAt: ["UpdatedAt"] as const,
-  iconUrl: ["IconUrl", "Icon_x0020_Url", "Icon_x0020_URL", "IconURL"] as const,
-  screenshots: ["Screenshots", "ScreenshotUrls", "ScreenShots"] as const,
-  attachments: ["AttachmentUrls", "Attachments"] as const,
+  iconUrl: ["Icon_x0020_URL", "Icon_x0020_URL0"] as const,
+  screenshots: ["Screenshot_x0020_URLs"] as const,
+  attachments: ["Attachment_x0020_URLs"] as const,
 } as const;
 
 function toText(value: unknown): string {
@@ -640,7 +640,8 @@ class SharePointAgentsDataProvider {
       await this.upsertFieldIfExists(
         fields,
         FIELD_ALIASES.screenshots,
-        joinList(normalized.screenshots.filter((value) => !value.startsWith("blob:")))
+        joinList(normalized.screenshots.filter((value) => !value.startsWith("blob:"))),
+        normalized.screenshots.length > 0 ? "Screenshot_x0020_URLs" : undefined
       );
       await this.upsertFieldIfExists(
         fields,
@@ -649,7 +650,8 @@ class SharePointAgentsDataProvider {
           (normalized.attachments || [])
             .map((attachment) => sanitizeTextField(attachment.url))
             .filter(Boolean)
-        )
+        ),
+        (normalized.attachments || []).length > 0 ? "Attachment_x0020_URLs" : undefined
       );
 
       const officialField = await this.resolveFieldInternalName(FIELD_ALIASES.isOfficial);
@@ -735,21 +737,23 @@ class SharePointAgentsDataProvider {
         await assignText(FIELD_ALIASES.iconUrl, merged.iconUrl || "");
       }
       if (Array.isArray(patch.screenshots) || typeof patch.screenshots === "string") {
+        const screenshotUrls = (merged.screenshots || []).filter((value) => !value.startsWith("blob:"));
         await this.upsertFieldIfExists(
           fieldsPatch,
           FIELD_ALIASES.screenshots,
-          joinList((merged.screenshots || []).filter((value) => !value.startsWith("blob:")))
+          joinList(screenshotUrls),
+          screenshotUrls.length > 0 ? "Screenshot_x0020_URLs" : undefined
         );
       }
       if (Array.isArray(patch.attachments)) {
+        const attachmentUrls = (merged.attachments || [])
+          .map((attachment) => sanitizeTextField(attachment.url))
+          .filter(Boolean);
         await this.upsertFieldIfExists(
           fieldsPatch,
           FIELD_ALIASES.attachments,
-          joinList(
-            (merged.attachments || [])
-              .map((attachment) => sanitizeTextField(attachment.url))
-              .filter(Boolean)
-          )
+          joinList(attachmentUrls),
+          attachmentUrls.length > 0 ? "Attachment_x0020_URLs" : undefined
         );
       }
       await this.upsertFieldIfExists(fieldsPatch, FIELD_ALIASES.updatedAt, merged.updatedAt);

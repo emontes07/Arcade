@@ -75,17 +75,7 @@ const useStyles = makeStyles({
     maxWidth: "980px",
   },
 });
-
-function uid(seed?: string): string {
-  if (seed) {
-    const normalized = seed.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-    if (normalized) {
-      return normalized;
-    }
-  }
-
-  return crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
-}
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 function hasAgentUrl(agent: AgentRecord): boolean {
   return !!agent.agentUrl.trim();
@@ -549,39 +539,60 @@ export default function AgentsPage() {
       return;
     }
 
-    const validFiles = files.filter(isAllowedAttachment);
+    const tooLarge = files.filter((file) => file.size > MAX_UPLOAD_BYTES);
+    const validFiles = files.filter((file) => isAllowedAttachment(file) && file.size <= MAX_UPLOAD_BYTES);
     if (validFiles.length === 0) {
-      showStatus("Only image and PDF files are supported.", "error");
+      showStatus(tooLarge.length > 0 ? "File too large (max 4MB)." : "Only image and PDF files are supported.", "error");
       return;
     }
 
-    const now = new Date().toISOString();
-    const createdByUpn = currentUser.upn.trim();
-    const createdByName = currentUser.name.trim() || currentUser.upn.trim();
+    let latestAgent: AgentRecord | null = null;
+    let uploadedCount = 0;
+    for (const file of validFiles) {
+      const formData = new FormData();
+      formData.append("file", file, file.name);
+      try {
+        const response = await fetch(`/api/agents/${encodeURIComponent(agent.id)}/attachments`, {
+          method: "POST",
+          headers: {
+            "x-user-upn": currentUser.upn,
+            "x-user-name": currentUser.name,
+          },
+          body: formData,
+        });
+        const payload = (await response.json().catch(() => null)) as unknown;
+        if (!response.ok) {
+          const message =
+            payload && typeof payload === "object" && typeof (payload as AgentApiError).error === "string"
+              ? ((payload as AgentApiError).error as string)
+              : "Could not upload attachment.";
+          showStatus(message, "error");
+          continue;
+        }
+        const normalized = normalizeAgentFromApi(payload);
+        if (normalized) {
+          latestAgent = normalized;
+          mergeAgentIntoState(normalized);
+        } else {
+          await loadAgents({ silent: true });
+        }
+        uploadedCount += 1;
+      } catch {
+        showStatus("Could not upload attachment right now.", "error");
+      }
+    }
 
-    const added: AgentAttachmentRecord[] = validFiles.map((file) => ({
-      id: uid(`${agent.id}-${file.name}-${file.size}`),
-      name: file.name,
-      contentType: file.type || "application/octet-stream",
-      url: URL.createObjectURL(file),
-      size: file.size,
-      uploadedAt: now,
-      uploadedByUpn: createdByUpn,
-      uploadedByName: createdByName,
-    }));
-
-    const updatedAgent: AgentRecord = {
-      ...agent,
-      attachments: [...(agent.attachments || []), ...added],
-      updatedAt: now,
-    };
-    mergeAgentIntoState(updatedAgent);
-
+    if (latestAgent) {
+      setSelectedAgentId(latestAgent.id);
+    }
     const rejectedCount = files.length - validFiles.length;
+    if (uploadedCount === 0) {
+      return;
+    }
     if (rejectedCount > 0) {
-      showStatus(`Added ${added.length} attachment(s). Skipped ${rejectedCount} unsupported file(s).`, "success");
+      showStatus(`Added ${uploadedCount} attachment(s). Skipped ${rejectedCount} unsupported file(s).`, "success");
     } else {
-      showStatus(`Added ${added.length} attachment(s).`, "success");
+      showStatus(`Added ${uploadedCount} attachment(s).`, "success");
     }
   }
 

@@ -10,10 +10,11 @@ import { uploadFileToLibrary } from "../sharepoint/fileUpload";
 import { GraphError, graphFetch } from "../sharepoint/graphClient";
 import { getDriveIdForLibrary, getListId, getSiteId } from "../sharepoint/sharepointIds";
 
-const MAX_ATTACHMENT_SIZE_BYTES = 25 * 1024 * 1024;
+const MAX_ATTACHMENT_SIZE_BYTES = 4 * 1024 * 1024;
 const DEFAULT_COMMENTS_LIMIT = 20;
 const MAX_COMMENTS_LIMIT = 100;
 const ALLOWED_ATTACHMENT_TYPES = new Set(["application/pdf"]);
+const ALLOWED_ATTACHMENT_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".pdf"]);
 const PROMPTS_JSON_LIMIT = "150mb";
 const SHAREPOINT_ATTACHMENTS_LIBRARY = "Attachments";
 const SHAREPOINT_ATTACHMENT_URLS_FIELD = "AttachmentUrls";
@@ -41,12 +42,18 @@ function isSupportedAttachmentType(contentType: string): boolean {
   return contentType.startsWith("image/") || ALLOWED_ATTACHMENT_TYPES.has(contentType.toLowerCase());
 }
 
+function extensionFromName(fileName: string): string {
+  return path.extname(fileName || "").toLowerCase();
+}
+
 const uploadLimits = {
   fileSize: MAX_ATTACHMENT_SIZE_BYTES,
 };
 
 const uploadFilter: multer.Options["fileFilter"] = (_req, file, cb) => {
-  if (!isSupportedAttachmentType(file.mimetype || "")) {
+  const hasAllowedType = isSupportedAttachmentType(file.mimetype || "");
+  const hasAllowedExtension = ALLOWED_ATTACHMENT_EXTENSIONS.has(extensionFromName(file.originalname));
+  if (!hasAllowedType || !hasAllowedExtension) {
     cb(new Error("Only image and PDF attachments are allowed."));
     return;
   }
@@ -228,6 +235,21 @@ function isGraphNotFound(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const graphError = error as GraphError;
   return graphError.status === 404;
+}
+
+function parseUnrecognizedFieldName(error: unknown): string {
+  if (!error || typeof error !== "object") return "";
+  const graphError = error as GraphError;
+  const fragments: string[] = [];
+  if (typeof graphError.message === "string") fragments.push(graphError.message);
+  if (typeof graphError.graphMessage === "string") fragments.push(graphError.graphMessage);
+  if (typeof graphError.responseBody === "string") {
+    fragments.push(graphError.responseBody);
+  } else if (graphError.responseBody && typeof graphError.responseBody === "object") {
+    fragments.push(JSON.stringify(graphError.responseBody));
+  }
+  const match = fragments.join(" ").match(/Field ['"]([^'"]+)['"] is not recognized/i);
+  return match?.[1]?.trim() || "";
 }
 
 function isPromptComment(item: unknown): item is PromptComment {
@@ -909,7 +931,7 @@ export function registerPromptsRoutes(ex: any) {
     return middleware(req, res, async (error) => {
       if (error instanceof multer.MulterError) {
         if (error.code === "LIMIT_FILE_SIZE") {
-          return res.status(413).json({ error: "File exceeds 25MB limit" });
+          return res.status(413).json({ error: "File too large (max 4MB)." });
         }
         return res.status(400).json({ error: error.message || "Upload failed" });
       }
@@ -953,6 +975,12 @@ export function registerPromptsRoutes(ex: any) {
         } catch (uploadError) {
           if (isNotFoundError(uploadError) || isGraphNotFound(uploadError)) {
             return res.status(404).json({ error: "Prompt not found" });
+          }
+          const unknownField = parseUnrecognizedFieldName(uploadError);
+          if (unknownField.toLowerCase() === SHAREPOINT_ATTACHMENT_URLS_FIELD.toLowerCase()) {
+            return res.status(500).json({
+              error: "AttachmentUrls field missing on Prompts list. Re-run SharePoint provisioning.",
+            });
           }
           const message =
             uploadError instanceof Error && uploadError.message

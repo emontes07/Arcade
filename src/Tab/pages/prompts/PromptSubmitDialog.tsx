@@ -25,6 +25,15 @@ const COVER_IMAGE_TYPES = new Set([
   "image/jpg",
   "image/webp",
 ]);
+const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
+const ALLOWED_ATTACHMENT_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".pdf"]);
+const ALLOWED_ATTACHMENT_MIME_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/gif",
+  "application/pdf",
+]);
 
 type SubmitValues = {
   app: string;
@@ -96,7 +105,18 @@ export default function PromptSubmitDialog(props: Props) {
   const coverInputRef = React.useRef<HTMLInputElement>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [coverImageError, setCoverImageError] = React.useState<string | null>(null);
+  const [attachmentsStatus, setAttachmentsStatus] = React.useState<string>("");
+  const [attachmentsError, setAttachmentsError] = React.useState<string | null>(null);
   const mediaUploadEnabled = props.mediaUploadEnabled ?? true;
+
+  React.useEffect(() => {
+    if (!props.open) {
+      setAttachmentsStatus("");
+      setAttachmentsError(null);
+      return;
+    }
+    setAttachmentsStatus(`${values.attachments.length} file${values.attachments.length === 1 ? "" : "s"} selected.`);
+  }, [props.open, values.attachments.length]);
 
   const hasErrors =
     !values.app.trim() ||
@@ -185,6 +205,38 @@ export default function PromptSubmitDialog(props: Props) {
     return `${(size / (1024 * 1024)).toFixed(1)} MB`;
   }
 
+  function extensionFromName(name: string): string {
+    const trimmed = (name || "").trim().toLowerCase();
+    const idx = trimmed.lastIndexOf(".");
+    if (idx < 0) return "";
+    return trimmed.slice(idx);
+  }
+
+  function isAllowedAttachment(file: File): boolean {
+    const extension = extensionFromName(file.name);
+    const mimeType = (file.type || "").trim().toLowerCase();
+    return ALLOWED_ATTACHMENT_EXTENSIONS.has(extension) || ALLOWED_ATTACHMENT_MIME_TYPES.has(mimeType);
+  }
+
+  function openFilePicker(ref: React.RefObject<HTMLInputElement>, controlName: string) {
+    if (!mediaUploadEnabled) return;
+    if (!ref.current) {
+      const message = `${controlName} picker is not available right now. Please try again.`;
+      console.warn(`[prompt-submit] ${message}`);
+      setAttachmentsError(message);
+      props.onValidationMessage?.(message);
+      return;
+    }
+    try {
+      ref.current.click();
+    } catch (error) {
+      const message = `${controlName} picker could not be opened. Please try again.`;
+      console.warn("[prompt-submit] file picker open failed", { controlName, error });
+      setAttachmentsError(message);
+      props.onValidationMessage?.(message);
+    }
+  }
+
   function onSelectAttachments(event: React.ChangeEvent<HTMLInputElement>) {
     if (!mediaUploadEnabled) {
       event.target.value = "";
@@ -192,16 +244,54 @@ export default function PromptSubmitDialog(props: Props) {
     }
     const files = Array.from(event.target.files ?? []);
     event.target.value = "";
-    if (files.length === 0) return;
-    setField("attachments", [...values.attachments, ...files]);
+    if (files.length === 0) {
+      console.warn("[prompt-submit] attachment picker changed with no files selected");
+      setAttachmentsStatus("No files selected.");
+      return;
+    }
+
+    const accepted: File[] = [];
+    const rejectedOversize: string[] = [];
+    const rejectedType: string[] = [];
+
+    for (const file of files) {
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        rejectedOversize.push(file.name);
+        continue;
+      }
+      if (!isAllowedAttachment(file)) {
+        rejectedType.push(file.name);
+        continue;
+      }
+      accepted.push(file);
+    }
+
+    if (accepted.length > 0) {
+      setField("attachments", [...values.attachments, ...accepted]);
+      const nextTotal = values.attachments.length + accepted.length;
+      setAttachmentsStatus(`${nextTotal} file${nextTotal === 1 ? "" : "s"} selected.`);
+      setAttachmentsError(null);
+    }
+
+    if (rejectedOversize.length > 0 || rejectedType.length > 0) {
+      const parts: string[] = [];
+      if (rejectedOversize.length > 0) {
+        parts.push(`File too large (max 4MB): ${rejectedOversize.join(", ")}`);
+      }
+      if (rejectedType.length > 0) {
+        parts.push(`Unsupported file type: ${rejectedType.join(", ")}.`);
+      }
+      const message = parts.join(" ");
+      setAttachmentsError(message);
+      props.onValidationMessage?.(message);
+    }
   }
 
   function removeAttachmentAt(index: number) {
     if (!mediaUploadEnabled) return;
-    setField(
-      "attachments",
-      values.attachments.filter((_, current) => current !== index)
-    );
+    const next = values.attachments.filter((_, current) => current !== index);
+    setField("attachments", next);
+    setAttachmentsStatus(`${next.length} file${next.length === 1 ? "" : "s"} selected.`);
   }
 
   const selectableTags = React.useMemo(
@@ -291,11 +381,11 @@ export default function PromptSubmitDialog(props: Props) {
                     disabled={!mediaUploadEnabled}
                   />
                   <div className="prompt-submit-cover-actions">
-                    <Button appearance="secondary" onClick={() => coverInputRef.current?.click()} disabled={!mediaUploadEnabled}>
+                    <Button type="button" appearance="secondary" onClick={() => openFilePicker(coverInputRef, "Cover image")} disabled={!mediaUploadEnabled}>
                       Choose image
                     </Button>
                     {values.coverImageUrl && mediaUploadEnabled && (
-                      <Button appearance="subtle" onClick={removeCoverImage} disabled={!mediaUploadEnabled}>
+                      <Button type="button" appearance="subtle" onClick={removeCoverImage} disabled={!mediaUploadEnabled}>
                         Remove image
                       </Button>
                     )}
@@ -368,7 +458,7 @@ export default function PromptSubmitDialog(props: Props) {
                       }}
                       placeholder="Add custom tag"
                     />
-                    <Button appearance="secondary" onClick={addCustomTag}>
+                    <Button type="button" appearance="secondary" onClick={addCustomTag}>
                       Add tag
                     </Button>
                   </div>
@@ -378,6 +468,7 @@ export default function PromptSubmitDialog(props: Props) {
                       <span key={tag} className={styles.tagChip}>
                         {tag}
                         <Button
+                          type="button"
                           className={styles.removeTagButton}
                           appearance="transparent"
                           size="small"
@@ -397,14 +488,17 @@ export default function PromptSubmitDialog(props: Props) {
                     ref={fileInputRef}
                     type="file"
                     multiple
-                    accept="image/*,application/pdf"
+                    accept=".png,.jpg,.jpeg,.gif,.pdf"
                     className="prompt-submit-attachments-input"
                     onChange={onSelectAttachments}
                     disabled={!mediaUploadEnabled}
                   />
-                  <Button appearance="secondary" onClick={() => fileInputRef.current?.click()} disabled={!mediaUploadEnabled}>
+                  <Button type="button" appearance="secondary" onClick={() => openFilePicker(fileInputRef, "Attachment")} disabled={!mediaUploadEnabled}>
                     Add files
                   </Button>
+                  <Text size={200} className="prompt-submit-attachments-empty">
+                    {attachmentsStatus || `${values.attachments.length} file${values.attachments.length === 1 ? "" : "s"} selected.`}
+                  </Text>
                   {!mediaUploadEnabled && (
                     <Text size={200} className="prompt-submit-attachments-empty">
                       Images and attachments will be enabled in a later milestone.
@@ -421,22 +515,27 @@ export default function PromptSubmitDialog(props: Props) {
                           <Text size={200}>
                             {file.name} ({formatBytes(file.size)})
                           </Text>
-                          <Button appearance="subtle" size="small" onClick={() => removeAttachmentAt(index)} disabled={!mediaUploadEnabled}>
+                          <Button type="button" appearance="subtle" size="small" onClick={() => removeAttachmentAt(index)} disabled={!mediaUploadEnabled}>
                             Remove
                           </Button>
                         </li>
                       ))}
                     </ul>
                   )}
+                  {attachmentsError && (
+                    <Text size={200} className="prompt-submit-cover-error">
+                      {attachmentsError}
+                    </Text>
+                  )}
                 </div>
               </Field>
             </div>
           </DialogContent>
           <DialogActions>
-            <Button appearance="secondary" onClick={() => props.onOpenChange(false)}>
+            <Button type="button" appearance="secondary" onClick={() => props.onOpenChange(false)}>
               Cancel
             </Button>
-            <Button appearance="primary" onClick={props.onSubmit} disabled={hasErrors}>
+            <Button type="button" appearance="primary" onClick={props.onSubmit} disabled={hasErrors}>
               {isEdit ? "Save" : "Submit"}
             </Button>
           </DialogActions>

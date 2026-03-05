@@ -134,8 +134,16 @@
           "xml": "<Field Type=\"DateTime\" DisplayName=\"Updated At\" StaticName=\"UpdatedAt\" Name=\"UpdatedAt\" Format=\"DateTime\" Group=\"Adoption Arcade\" />"
         },
         {
-          "name": "IconUrl",
-          "xml": "<Field Type=\"Text\" DisplayName=\"Icon URL\" StaticName=\"IconUrl\" Name=\"IconUrl\" MaxLength=\"1024\" Group=\"Adoption Arcade\" />"
+          "name": "Icon_x0020_URL",
+          "xml": "<Field Type=\"Text\" DisplayName=\"Icon URL\" StaticName=\"Icon_x0020_URL\" Name=\"Icon_x0020_URL\" MaxLength=\"1024\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "Screenshot_x0020_URLs",
+          "xml": "<Field Type=\"Note\" DisplayName=\"Screenshot URLs\" StaticName=\"Screenshot_x0020_URLs\" Name=\"Screenshot_x0020_URLs\" NumLines=\"8\" RichText=\"FALSE\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "Attachment_x0020_URLs",
+          "xml": "<Field Type=\"Note\" DisplayName=\"Attachment URLs\" StaticName=\"Attachment_x0020_URLs\" Name=\"Attachment_x0020_URLs\" NumLines=\"8\" RichText=\"FALSE\" Group=\"Adoption Arcade\" />"
         }
       ]
     },

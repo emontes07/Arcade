@@ -2,7 +2,8 @@ import { graphFetch } from "./graphClient";
 
 let cachedSiteId: string | null = null;
 const listIdCache = new Map<string, string>();
-const driveIdCache = new Map<string, string>();
+const DRIVE_CACHE_TTL_MS = 10 * 60 * 1000;
+const driveIdCache = new Map<string, { id: string; expiresAt: number }>();
 
 function requiredSiteUrl(): URL {
   const value = (process.env.SITE_URL || "").trim();
@@ -66,12 +67,17 @@ export async function getListId(listName: string): Promise<string> {
   return id;
 }
 
-export async function getDriveIdForLibrary(libraryName: string): Promise<string> {
+export async function getDriveIdForLibrary(libraryName: string, siteIdOverride?: string): Promise<string> {
   const key = libraryName.trim().toLowerCase();
   if (!key) throw new Error("Library name is required");
-  if (driveIdCache.has(key)) return driveIdCache.get(key)!;
+  const siteId = siteIdOverride?.trim() || await getSiteId();
+  const cacheKey = `${siteId.toLowerCase()}::${key}`;
+  const now = Date.now();
+  const cached = driveIdCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return cached.id;
+  }
 
-  const siteId = await getSiteId();
   const payload = (await graphFetch(
     `/sites/${siteId}/drives?$select=id,name&$top=200`
   )) as { value?: Array<{ id?: unknown; name?: unknown }> } | null;
@@ -83,6 +89,13 @@ export async function getDriveIdForLibrary(libraryName: string): Promise<string>
     throw new Error(`Could not find SharePoint library "${libraryName}" in site ${siteId}`);
   }
 
-  driveIdCache.set(key, id);
+  driveIdCache.set(cacheKey, {
+    id,
+    expiresAt: now + DRIVE_CACHE_TTL_MS,
+  });
   return id;
+}
+
+export async function resolveAttachmentsDriveId(siteId?: string): Promise<string> {
+  return getDriveIdForLibrary("Attachments", siteId);
 }

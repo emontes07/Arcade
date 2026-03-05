@@ -45,6 +45,27 @@ function isNotFound(error: unknown): boolean {
   return !!graphError && graphError.status === 404;
 }
 
+function isConflict(error: unknown): boolean {
+  const graphError = error as GraphError | undefined;
+  return !!graphError && graphError.status === 409;
+}
+
+function isTransient(error: unknown): boolean {
+  const graphError = error as GraphError | undefined;
+  if (graphError && typeof graphError.status === "number") {
+    return graphError.status === 429
+      || graphError.status === 500
+      || graphError.status === 502
+      || graphError.status === 503
+      || graphError.status === 504;
+  }
+  return false;
+}
+
+async function sleep(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function ensureFolder(siteId: string, driveId: string, folderPath: string): Promise<void> {
   const segments = cleanPathSegments(folderPath);
   if (segments.length === 0) return;
@@ -54,12 +75,24 @@ async function ensureFolder(siteId: string, driveId: string, folderPath: string)
     const nextPath = currentPath ? `${currentPath}/${segment}` : segment;
     const encodedNextPath = encodePathSegments(nextPath);
 
-    try {
-      await graphFetch(`/sites/${siteId}/drives/${driveId}/root:/${encodedNextPath}?$select=id,name`);
+    let exists = false;
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      try {
+        await graphFetch(`/sites/${siteId}/drives/${driveId}/root:/${encodedNextPath}:/?$select=id,name`);
+        exists = true;
+        break;
+      } catch (error) {
+        if (isNotFound(error)) {
+          break;
+        }
+        if (!isTransient(error) || attempt === 4) throw error;
+        await sleep(250 * (2 ** (attempt - 1)));
+      }
+    }
+
+    if (exists) {
       currentPath = nextPath;
       continue;
-    } catch (error) {
-      if (!isNotFound(error)) throw error;
     }
 
     const encodedCurrentPath = encodePathSegments(currentPath);
@@ -67,14 +100,36 @@ async function ensureFolder(siteId: string, driveId: string, folderPath: string)
       ? `/sites/${siteId}/drives/${driveId}/root:/${encodedCurrentPath}:/children`
       : `/sites/${siteId}/drives/${driveId}/root/children`;
 
-    await graphFetch(createPath, {
-      method: "POST",
-      body: JSON.stringify({
-        name: segment,
-        folder: {},
-        "@microsoft.graph.conflictBehavior": "replace",
-      }),
-    });
+    let created = false;
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      try {
+        await graphFetch(createPath, {
+          method: "POST",
+          body: JSON.stringify({
+            name: segment,
+            folder: {},
+            "@microsoft.graph.conflictBehavior": "replace",
+          }),
+        });
+        created = true;
+        break;
+      } catch (error) {
+        if (isConflict(error)) {
+          created = true;
+          break;
+        }
+        if (isNotFound(error) || isTransient(error)) {
+          if (attempt === 5) throw error;
+          await sleep(300 * (2 ** (attempt - 1)));
+          continue;
+        }
+        throw error;
+      }
+    }
+
+    if (!created) {
+      throw new Error(`Could not ensure SharePoint folder segment "${segment}" in path "${folderPath}".`);
+    }
     currentPath = nextPath;
   }
 }

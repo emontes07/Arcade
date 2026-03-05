@@ -1,6 +1,8 @@
 import { getAccessToken } from "./graphAuth";
 
 const GRAPH_BASE_URL = "https://graph.microsoft.com/v1.0";
+const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504]);
+const MAX_RETRY_ATTEMPTS = 5;
 
 export type GraphError = Error & {
   status?: number;
@@ -56,11 +58,63 @@ export async function graphFetch(
     headers["Content-Type"] = "application/json";
   }
 
-  const response = await fetch(requestUrl, {
-    method: options?.method || "GET",
-    headers,
-    body: options?.body,
-  });
+  const method = options?.method || "GET";
+
+  const getRetryDelayMs = (response: Response, attempt: number): number => {
+    const retryAfter = response.headers.get("retry-after");
+    if (retryAfter) {
+      const asSeconds = Number.parseInt(retryAfter, 10);
+      if (Number.isFinite(asSeconds) && asSeconds > 0) {
+        return asSeconds * 1000;
+      }
+      const asDate = Date.parse(retryAfter);
+      if (Number.isFinite(asDate)) {
+        const delta = asDate - Date.now();
+        if (delta > 0) return delta;
+      }
+    }
+    const base = 700 * (2 ** attempt);
+    const jitter = Math.floor(Math.random() * 250);
+    return Math.min(base + jitter, 10000);
+  };
+
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  let response: Response | null = null;
+  for (let attempt = 0; attempt <= MAX_RETRY_ATTEMPTS; attempt += 1) {
+    try {
+      response = await fetch(requestUrl, {
+        method,
+        headers,
+        body: options?.body,
+      });
+    } catch (error) {
+      if (attempt >= MAX_RETRY_ATTEMPTS) {
+        throw error;
+      }
+      await sleep(300 * (2 ** attempt) + Math.floor(Math.random() * 200));
+      continue;
+    }
+
+    if (!RETRYABLE_STATUS_CODES.has(response.status) || attempt >= MAX_RETRY_ATTEMPTS) {
+      break;
+    }
+
+    const delayMs = getRetryDelayMs(response, attempt);
+    // eslint-disable-next-line no-console
+    console.warn("[sharepoint-graph] Transient failure, retrying request", {
+      status: response.status,
+      path,
+      attempt: attempt + 1,
+      maxAttempts: MAX_RETRY_ATTEMPTS + 1,
+      delayMs,
+    });
+    await sleep(delayMs);
+  }
+
+  if (!response) {
+    throw createGraphError(`Graph request failed for ${path}: no response`);
+  }
 
   if (response.status === 204) {
     return null;

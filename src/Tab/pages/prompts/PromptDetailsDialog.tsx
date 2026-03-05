@@ -16,6 +16,15 @@ import { AttachmentRecord, PromptComment, PromptRecord } from "../../models/prom
 import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { getAppIcon } from "../../ui/appIcons";
 import defaultPromptImage from "../../assets/prompt-default.png";
+const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
+const ALLOWED_ATTACHMENT_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".pdf"]);
+const ALLOWED_ATTACHMENT_MIME_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/gif",
+  "application/pdf",
+]);
 
 type Props = {
   open: boolean;
@@ -116,6 +125,19 @@ function getApiError(payload: unknown): string {
 
 function isNumericPromptId(value: string): boolean {
   return /^\d+$/.test((value || "").trim());
+}
+
+function extensionFromName(name: string): string {
+  const trimmed = (name || "").trim().toLowerCase();
+  const index = trimmed.lastIndexOf(".");
+  if (index < 0) return "";
+  return trimmed.slice(index);
+}
+
+function isAllowedAttachment(file: File): boolean {
+  const extension = extensionFromName(file.name);
+  const mime = (file.type || "").trim().toLowerCase();
+  return ALLOWED_ATTACHMENT_EXTENSIONS.has(extension) || ALLOWED_ATTACHMENT_MIME_TYPES.has(mime);
 }
 
 async function fetchAttachments(promptId: string): Promise<AttachmentRecord[]> {
@@ -267,6 +289,14 @@ export default function PromptDetailsDialog(props: Props) {
     if (!file || !prompt) return;
     if (isInvalidSharePointPromptId) {
       setAttachmentsError(sharePointPromptIdMessage);
+      return;
+    }
+    if (!isAllowedAttachment(file)) {
+      setAttachmentsError("Only PNG, JPG, GIF, and PDF files are supported.");
+      return;
+    }
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      setAttachmentsError("File too large (max 4MB).");
       return;
     }
 
