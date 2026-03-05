@@ -10,6 +10,7 @@ From [`schema.json`](./schema.json):
   - `Prompts`
   - `Agents`
   - `UseCases`
+  - `UseCaseComments`
   - `AdminSettings` (with seeded keys)
 - Library
   - `Attachments`
@@ -123,6 +124,7 @@ You should see:
 - Prompts
 - Agents
 - UseCases
+- UseCaseComments
 - AdminSettings
 - Attachments
 

@@ -74,3 +74,12 @@ export type UseCaseRecord = {
   // for “append-only” updates later
   notes?: Array<{ at: string; by: string; text: string }>;
 };
+
+export type UseCaseCommentRecord = {
+  id: string;
+  useCaseId: string;
+  commentText: string;
+  createdByUpn: string;
+  createdByName: string;
+  createdAt: string;
+};

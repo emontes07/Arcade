@@ -19,6 +19,7 @@ module.exports = {
     "src/server/routes/admin.ts",
     "src/server/routes/agents.ts",
     "src/server/routes/prompts.ts",
+    "src/server/routes/usecases.ts",
     "src/server/data/*.ts",
     "src/server/sharepoint/*.ts",
     "src/data/taxonomy.ts",

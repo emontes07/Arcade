@@ -912,6 +912,8 @@ export default function ProfilePage(props: Props) {
         onOpenChange={(open) => {
           if (!open) setSelectedUseCase(null);
         }}
+        currentUserUpn={currentUser.upn}
+        currentUserName={currentUser.name}
       />
     </div>
   );

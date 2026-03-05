@@ -136,6 +136,8 @@ export default function MyUseCasesPage(props: { onBack: () => void; onEdit: (use
           if (!open) setSelected(null);
         }}
         onEditRequest={props.onEdit}
+        currentUserUpn={currentUser.upn}
+        currentUserName={currentUser.name}
       />
 
       <Dialog open={!!deleteTarget} onOpenChange={(_, data) => !data.open && setDeleteTarget(null)}>

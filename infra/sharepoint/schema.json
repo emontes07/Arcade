@@ -203,6 +203,33 @@
       ]
     },
     {
+      "title": "UseCaseComments",
+      "description": "Comments for Adoption Arcade use cases",
+      "template": "GenericList",
+      "fields": [
+        {
+          "name": "UseCaseId",
+          "xml": "<Field Type=\"Text\" DisplayName=\"UseCaseId\" StaticName=\"UseCaseId\" Name=\"UseCaseId\" MaxLength=\"255\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "CommentText",
+          "xml": "<Field Type=\"Note\" DisplayName=\"CommentText\" StaticName=\"CommentText\" Name=\"CommentText\" NumLines=\"8\" RichText=\"FALSE\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "CreatedByUpn",
+          "xml": "<Field Type=\"Text\" DisplayName=\"CreatedByUpn\" StaticName=\"CreatedByUpn\" Name=\"CreatedByUpn\" MaxLength=\"255\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "CreatedByName",
+          "xml": "<Field Type=\"Text\" DisplayName=\"CreatedByName\" StaticName=\"CreatedByName\" Name=\"CreatedByName\" MaxLength=\"255\" Group=\"Adoption Arcade\" />"
+        },
+        {
+          "name": "CreatedAt",
+          "xml": "<Field Type=\"DateTime\" DisplayName=\"CreatedAt\" StaticName=\"CreatedAt\" Name=\"CreatedAt\" Format=\"DateTime\" Group=\"Adoption Arcade\" />"
+        }
+      ]
+    },
+    {
       "title": "AdminSettings",
       "description": "Adoption Arcade admin settings",
       "template": "GenericList",

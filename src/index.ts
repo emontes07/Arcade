@@ -9,6 +9,7 @@ import { registerPromptsRoutes } from "./server/routes/prompts";
 import { getDataProviderMode } from "./server/data/providerFactory";
 import { registerAdminRoutes } from "./server/routes/admin";
 import { registerAgentsRoutes } from "./server/routes/agents";
+import { registerUseCasesRoutes } from "./server/routes/usecases";
 
 // Use require to avoid needing @types/express for d.ts builds
 const express: any = require("express");
@@ -53,6 +54,7 @@ const ex = (app.http as any).express;
 registerPromptsRoutes(ex);
 registerAdminRoutes(ex, getDataProviderMode());
 registerAgentsRoutes(ex);
+registerUseCasesRoutes(ex);
 
 // Health check
 ex.get("/health", (_req: any, res: any) => {

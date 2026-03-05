@@ -312,6 +312,7 @@ export default function ViewAllUseCasesPage(props: { onBack: () => void }) {
         }}
         onToggleVote={onToggleVote}
         currentUserUpn={currentUser.upn}
+        currentUserName={currentUser.name}
       />
 
       {statusMessage && (
