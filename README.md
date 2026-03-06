@@ -1,106 +1,347 @@
-# Overview of the Basic Tab template
+# Adoption Arcade
 
-This template showcases how Microsoft Teams supports the ability to run web-based UI inside "custom tabs" that users can install either for just themselves (personal tabs) or within a team or group chat context.
+Adoption Arcade is a **Microsoft Teams application** designed to help
+organizations discover, share, and adopt AI solutions such as prompts,
+agents, and use cases.
 
-## Get started with the Basic Tab template
+The platform provides a collaborative hub where employees can:
 
-> **Prerequisites**
->
-> To run the basic tab template in your local dev machine, you will need:
->
-> - [Node.js](https://nodejs.org/), supported versions: >=20.
-> - A [Microsoft 365 account for development](https://docs.microsoft.com/microsoftteams/platform/toolkit/accounts)
->   Please note that after you enrolled your developer tenant in Office 365 Target Release, it may take couple days for the enrollment to take effect.
-> - [Microsoft 365 Agents Toolkit Visual Studio Code Extension](https://aka.ms/teams-toolkit) version 6.0.0 and higher or [Microsoft 365 Agents Toolkit CLI](https://aka.ms/teamsfx-toolkit-cli)
+-   Discover **AI prompts for Copilot**
+-   Browse and launch **AI agents**
+-   Share **real-world AI use cases**
+-   Comment and collaborate on ideas
+-   Identify **official curated content** from administrators
 
-1. First, select the Microsoft 365 Agents Toolkit icon on the left in the VS Code toolbar.
-2. In the Account section, sign in with your [Microsoft 365 account](https://docs.microsoft.com/microsoftteams/platform/toolkit/accounts) if you haven't already.
-3. Press F5 to start debugging which launches your app in Teams using a web browser. Select `Debug in Teams (Edge)` or `Debug in Teams (Chrome)`.
-4. When Teams launches in the browser, select the Add button in the dialog to install your app to Teams.
+The application stores production data in **SharePoint lists and
+document libraries**, accessed through **Microsoft Graph using app-only
+authentication**.
 
-**Congratulations**! You are running an application that can now show a basic web page in Teams, Outlook and the Microsoft 365 app.
+------------------------------------------------------------------------
 
-![Basic Tab](https://github.com/user-attachments/assets/e8121c82-ddbc-493f-9afb-34db2a4b8e73)
+# Architecture
 
-## Dev Commands
+Adoption Arcade uses a **three-layer architecture**:
 
-- `npm run dev:teamsfx`
-  - Teams F5/dev loop. Loads `.localConfigs` and starts the app in the Teams Toolkit flow.
-- `npm run dev`
-  - Local dev server loop (frontend build + nodemon).
-- `npm run dev:local`
-  - Fast local web testing outside Teams. Loads `.localConfigs`, validates `SSL_KEY_FILE` + `SSL_CRT_FILE`, then starts dev.
-- `npm run build`
-  - Runs prebuild hook guard, then server/client production builds.
-- `npm run check:boundaries`
-  - Non-blocking boundary warning check for imports from `src/Tab` into non-Tab `src` code.
+    Teams Client (React + Fluent UI)
+              │
+              │ REST API
+              ▼
+    Node.js Backend (Express)
+              │
+              │ Microsoft Graph
+              ▼
+    SharePoint Lists + Document Library
 
-## Data Provider Configuration
+## Frontend (Teams Tab)
 
-Prompts API supports provider selection through environment variables:
+Location:
 
-- `DATA_PROVIDER=local` (default)
-  - Uses local in-memory/localStorage-backed prompt behavior.
-- `DATA_PROVIDER=sharepoint`
-  - Uses SharePoint list-backed prompt persistence through Microsoft Graph (app-only client credentials, `@azure/identity`).
-- `SITE_URL=https://tenant.sharepoint.com/sites/AdoptionArcade`
-  - Required when `DATA_PROVIDER=sharepoint`.
-- `TENANT_ID=<your-entra-tenant-id>`
-  - Required when `DATA_PROVIDER=sharepoint`.
-- `CLIENT_ID=<app-registration-client-id>`
-  - Required when `DATA_PROVIDER=sharepoint`.
-- `CLIENT_SECRET=<app-registration-client-secret>`
-  - Required when `DATA_PROVIDER=sharepoint`.
+    src/Tab/
 
-Optional:
+Technologies:
 
-- `SHAREPOINT_PROMPTS_LIST=Prompts`
-  - Override prompts list title (default is `Prompts`).
+-   React
+-   Fluent UI
+-   Microsoft Teams Toolkit
 
-Notes:
+Responsibilities:
 
-- In SharePoint mode, prompt images and attachments are not persisted yet (next milestone).
+-   Rendering UI
+-   Search & filtering
+-   Form submissions
+-   Calling backend APIs
+-   Displaying prompts, agents, and use cases
 
-## What's included in the template
+------------------------------------------------------------------------
 
-| Folder       | Contents                                     |
-| ------------ | -------------------------------------------- |
-| `.vscode`    | VSCode files for debugging                   |
-| `appPackage` | Templates for the application manifest |
-| `env`        | Environment files                            |
-| `infra`      | Templates for provisioning Azure resources   |
-| `src`        | The source code for the application    |
+## Backend API
 
-The following files can be customized and demonstrate an example implementation to get you started.
+Location:
 
-| File                             | Contents                                                                                                        |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `index.html`                     | HTML file.                                                                                                      |
-| `src/Tab/App.css`                | CSS file for the app.                                                                                           |
-| `src/Tab/App.tsx`                | Tab source file. It calls `teamsjs` SDK to get the context of on which Microsoft 365 application your app is running.      |
-| `src/index.ts`                   | Starting the app using [Microsoft Teams SDK](https://aka.ms/teams-ai-library-v2).                                                                     |
-| `vite.config.js`                 | Configuration for Vite build tool.                                                                              |  
-| `nodemon.json`                   | Configuration for Nodemon to watch and restart the server.                                                      |
+    src/server/
 
-The following are Microsoft 365 Agents Toolkit specific project files. You can [visit a complete guide on Github](https://github.com/OfficeDev/TeamsFx/wiki/Teams-Toolkit-Visual-Studio-Code-v5-Guide#overview) to understand how Microsoft 365 Agents Toolkit works.
+Responsibilities:
 
-| File                 | Contents                                                                                                                                  |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `m365agents.yml`       | This is the main Microsoft 365 Agents Toolkit project file. The project file defines two primary things: Properties and configuration Stage definitions. |
-| `m365agents.local.yml` | This overrides `m365agents.yml` with actions that enable local execution and debugging.                                                     |
+-   Microsoft Graph integration
+-   SharePoint data access
+-   authentication via Azure AD
+-   attachments and screenshots upload
+-   business logic
 
-## Extend the Basic Tab template
+Key endpoints:
 
-Following documentation will help you to extend the Basic Tab template.
+    /api/prompts
+    /api/agents
+    /api/usecases
+    /api/usecases/:id/comments
+    /api/config
 
-- [Add or manage the environment](https://learn.microsoft.com/microsoftteams/platform/toolkit/teamsfx-multi-env)
-- [Create multi-capability app](https://learn.microsoft.com/microsoftteams/platform/toolkit/add-capability)
-- [Access data in Microsoft Graph](https://learn.microsoft.com/microsoftteams/platform/toolkit/teamsfx-sdk#microsoft-graph-scenarios)
-- [Use an existing Microsoft Entra application](https://learn.microsoft.com/microsoftteams/platform/toolkit/use-existing-aad-app)
-- [Customize the app manifest](https://learn.microsoft.com/microsoftteams/platform/toolkit/teamsfx-preview-and-customize-app-manifest)
-- Host your app in Azure by [provision cloud resources](https://learn.microsoft.com/microsoftteams/platform/toolkit/provision) and [deploy the code to cloud](https://learn.microsoft.com/microsoftteams/platform/toolkit/deploy)
-- [Collaborate on app development](https://learn.microsoft.com/microsoftteams/platform/toolkit/teamsfx-collaboration)
-- [Set up the CI/CD pipeline](https://learn.microsoft.com/microsoftteams/platform/toolkit/use-cicd-template)
-- [Publish the app to your organization or the Microsoft app store](https://learn.microsoft.com/microsoftteams/platform/toolkit/publish)
-- [Enable the app for multi-tenant](https://aka.ms/m365-agent-multi-tenancy-entra-app)
-- [Preview the app on mobile clients](https://aka.ms/teamsfx-mobile)
+------------------------------------------------------------------------
+
+## SharePoint Data Layer
+
+All persistent data is stored in SharePoint.
+
+### Lists
+
+  List              Purpose
+  ----------------- ------------------------
+  Prompts           Prompt library
+  Agents            AI agent directory
+  UseCases          Submitted AI use cases
+  UseCaseComments   Comments on use cases
+  AdminSettings     Configuration values
+
+### Document Library
+
+  Library       Purpose
+  ------------- ---------------------------
+  Attachments   Screenshots, icons, files
+
+Folder structure:
+
+    Attachments/
+       Agents/
+          {agentId}/
+             icon.png
+             Screenshots/
+             Attachments/
+       Prompts/
+       UseCases/
+
+------------------------------------------------------------------------
+
+# SharePoint Provisioning
+
+The repository includes an automated provisioning script.
+
+Script:
+
+    infra/sharepoint/provision.sh
+
+This script creates:
+
+-   SharePoint lists
+-   required columns
+-   attachments document library
+-   default admin settings
+
+Run provisioning:
+
+    ./infra/sharepoint/provision.sh "<SITE_URL>"
+
+Example:
+
+    ./infra/sharepoint/provision.sh "https://contoso.sharepoint.com/sites/AdoptionArcade"
+
+Provisioning is **safe to run multiple times**.
+
+------------------------------------------------------------------------
+
+# Azure Configuration
+
+Create an **Azure App Registration**.
+
+Required Microsoft Graph permissions:
+
+    Sites.ReadWrite.All
+    Files.ReadWrite.All
+
+Grant **Admin Consent**.
+
+------------------------------------------------------------------------
+
+# Environment Variables
+
+Create a `.env` file:
+
+    TENANT_ID=<azure tenant id>
+    CLIENT_ID=<app registration client id>
+    CLIENT_SECRET=<client secret>
+
+    SITE_URL=https://contoso.sharepoint.com/sites/AdoptionArcade
+
+    DATA_PROVIDER=sharepoint
+    PORT=3978
+
+------------------------------------------------------------------------
+
+# Running the Project
+
+Install dependencies:
+
+    npm install
+
+Build:
+
+    npm run build
+
+Run server:
+
+    npm start
+
+Expected startup logs:
+
+    [prompts] Data provider: sharepoint
+    [agents] mounted
+    [usecases] mounted
+    Server listening on port 3978
+
+Launch in Teams Toolkit:
+
+    F5
+
+------------------------------------------------------------------------
+
+# API Endpoints
+
+## Prompts
+
+    GET    /api/prompts
+    POST   /api/prompts
+    PUT    /api/prompts/:id
+    DELETE /api/prompts/:id
+
+## Agents
+
+    GET    /api/agents
+    POST   /api/agents
+    PUT    /api/agents/:id
+    DELETE /api/agents/:id
+    POST   /api/agents/:id/screenshots
+    POST   /api/agents/:id/attachments
+
+## Use Cases
+
+    GET    /api/usecases
+    POST   /api/usecases
+    PUT    /api/usecases/:id
+    DELETE /api/usecases/:id
+    POST   /api/usecases/:id/vote
+
+## Comments
+
+    GET  /api/usecases/:id/comments
+    POST /api/usecases/:id/comments
+
+## Configuration
+
+    GET /api/config
+
+Response example:
+
+    {
+      "providerMode": "sharepoint",
+      "dataProvider": "sharepoint"
+    }
+
+------------------------------------------------------------------------
+
+# Attachments
+
+Files are stored in the SharePoint **Attachments** library.
+
+Examples:
+
+    Attachments/Agents/1/icon.png
+    Attachments/Agents/1/Screenshots/image1.png
+    Attachments/Agents/1/Attachments/file.pdf
+
+Metadata stored in SharePoint fields:
+
+    IconUrl
+    ScreenshotUrls
+    AttachmentUrls
+
+------------------------------------------------------------------------
+
+# Official Content
+
+Admins can mark content as **official**.
+
+SharePoint field:
+
+    IsOfficial
+
+Used for:
+
+-   recommended prompts
+-   verified agents
+-   curated use cases
+
+------------------------------------------------------------------------
+
+# Local vs SharePoint Mode
+
+## Local mode
+
+    DATA_PROVIDER=local
+
+Uses in-memory storage for development.
+
+## SharePoint mode
+
+    DATA_PROVIDER=sharepoint
+
+Uses SharePoint lists via Graph.
+
+------------------------------------------------------------------------
+
+# Troubleshooting
+
+### Port already in use
+
+    Error: EADDRINUSE :::3979
+
+Find process:
+
+    lsof -i :3979
+    kill -9 <pid>
+
+------------------------------------------------------------------------
+
+### Token expired
+
+    InvalidAuthenticationToken
+
+Restart server or regenerate token.
+
+------------------------------------------------------------------------
+
+### Field not recognized
+
+Re-run provisioning:
+
+    ./infra/sharepoint/provision.sh "<SITE_URL>"
+
+------------------------------------------------------------------------
+
+### LinkTitle read-only error
+
+SharePoint requires writing to:
+
+    Title
+
+Not:
+
+    LinkTitle
+
+------------------------------------------------------------------------
+
+# Roadmap
+
+Planned improvements:
+
+-   AI usage analytics
+-   prompt ranking
+-   agent telemetry
+-   admin moderation dashboard
+-   semantic search
+
+------------------------------------------------------------------------
+
+# Maintainer
+
+**Erik Montes**
+
+Microsoft Teams AI Adoption Engineering
