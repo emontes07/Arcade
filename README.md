@@ -16,6 +16,9 @@ The application stores production data in **SharePoint lists and
 document libraries**, accessed through **Microsoft Graph using app-only
 authentication**.
 
+<img width="1628" height="1037" alt="Screenshot 2026-03-06 at 12 20 49 PM" src="https://github.com/user-attachments/assets/3352225f-f745-4175-bbe5-7fd8dce55c0d" />
+
+
 ------------------------------------------------------------------------
 
 # Architecture
