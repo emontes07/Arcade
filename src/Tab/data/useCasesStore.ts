@@ -1,6 +1,6 @@
 import { UseCaseRecord } from "../models/useCase";
 
-const KEY = "adoptionArcade.usecases.v1";
+const KEY = "adoptionArcade.usecases.v2";
 
 function normalizeUpn(value: string): string {
   return (value || "").trim().toLowerCase();

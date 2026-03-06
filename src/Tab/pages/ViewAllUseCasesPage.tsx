@@ -18,6 +18,8 @@ import UseCaseCard from "./usecases/UseCaseCard";
 import UseCaseDetailsDialog from "./usecases/UseCaseDetailsDialog";
 
 type SortBy = "recent" | "oldest" | "name";
+type ProviderMode = "local" | "sharepoint" | "unknown";
+type ApiErrorPayload = { error?: string };
 
 const SORT_OPTIONS: Array<{ value: SortBy; label: string }> = [
   { value: "recent", label: "Most recent" },
@@ -79,6 +81,14 @@ function normalize(value: string): string {
   return value.trim().toLowerCase();
 }
 
+function normalizeProviderMode(value: string | null): ProviderMode {
+  const normalized = (value || "").trim().toLowerCase();
+  if (normalized === "local" || normalized === "sharepoint") {
+    return normalized;
+  }
+  return "unknown";
+}
+
 function toTimestamp(value: string): number {
   const parsed = new Date(value).getTime();
   return Number.isFinite(parsed) ? parsed : 0;
@@ -113,12 +123,76 @@ export default function ViewAllUseCasesPage(props: { onBack: () => void }) {
   const [functionFilter, setFunctionFilter] = React.useState("all");
   const [categoryFilter, setCategoryFilter] = React.useState("all");
   const [sortBy, setSortBy] = React.useState<SortBy>("recent");
-  const [items, setItems] = React.useState<UseCaseRecord[]>(() => getAllUseCases());
+  const [items, setItems] = React.useState<UseCaseRecord[]>([]);
   const [selected, setSelected] = React.useState<UseCaseRecord | null>(null);
   const [statusMessage, setStatusMessage] = React.useState<string | null>(null);
   const [statusIntent, setStatusIntent] = React.useState<"success" | "error">("success");
+  const [providerMode, setProviderMode] = React.useState<ProviderMode>("unknown");
 
-  React.useEffect(() => subscribeUseCases(() => setItems(getAllUseCases())), []);
+  const loadUseCasesFromApi = React.useCallback(async () => {
+    const response = await fetch("/api/usecases");
+    const headerMode = normalizeProviderMode(response.headers.get("x-data-provider"));
+    if (headerMode !== "unknown" && headerMode !== providerMode) {
+      setProviderMode(headerMode);
+    }
+
+    const payload = (await response.json().catch(() => null)) as UseCaseRecord[] | ApiErrorPayload | null;
+    if (!response.ok) {
+      const message = payload && !Array.isArray(payload) && typeof payload.error === "string"
+        ? payload.error
+        : "Could not load use cases.";
+      throw new Error(message);
+    }
+
+    setItems(Array.isArray(payload) ? payload : []);
+  }, [providerMode]);
+
+  React.useEffect(() => {
+    let cancelled = false;
+
+    async function detectProviderMode() {
+      try {
+        const configResponse = await fetch("/api/config");
+        let mode: ProviderMode = "unknown";
+        if (configResponse.ok) {
+          const payload = (await configResponse.json().catch(() => null)) as { dataProvider?: string } | null;
+          mode = normalizeProviderMode(payload?.dataProvider ?? null);
+        }
+        if (mode === "unknown") {
+          const probe = await fetch("/api/usecases");
+          mode = normalizeProviderMode(probe.headers.get("x-data-provider"));
+        }
+        if (!cancelled) {
+          setProviderMode(mode === "unknown" ? "local" : mode);
+        }
+      } catch {
+        if (!cancelled) setProviderMode("local");
+      }
+    }
+
+    void detectProviderMode();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (providerMode === "unknown") {
+      setItems([]);
+      return;
+    }
+
+    if (providerMode === "sharepoint") {
+      void loadUseCasesFromApi().catch((error) => {
+        setStatusMessage(error instanceof Error ? error.message : "Could not load use cases.");
+        setStatusIntent("error");
+      });
+      return;
+    }
+
+    setItems(getAllUseCases());
+    return subscribeUseCases(() => setItems(getAllUseCases()));
+  }, [providerMode, loadUseCasesFromApi]);
 
   React.useEffect(() => {
     if (!selected) return;
@@ -177,7 +251,7 @@ export default function ViewAllUseCasesPage(props: { onBack: () => void }) {
     return (value || "").trim().toLowerCase();
   }
 
-  function onToggleVote(useCase: UseCaseRecord) {
+  async function onToggleVote(useCase: UseCaseRecord) {
     const voterUpn = normalizeUpn(currentUser.upn);
     if (!voterUpn) {
       setStatusMessage("Could not determine your account for voting.");
@@ -189,6 +263,40 @@ export default function ViewAllUseCasesPage(props: { onBack: () => void }) {
       ? useCase.votersUpn.map((value) => normalizeUpn(value)).filter(Boolean)
       : [];
     const wasVoted = before.includes(voterUpn);
+    if (providerMode === "sharepoint") {
+      try {
+        const response = await fetch(`/api/usecases/${encodeURIComponent(useCase.id)}/vote`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ voterUpn }),
+        });
+        const headerMode = normalizeProviderMode(response.headers.get("x-data-provider"));
+        if (headerMode !== "unknown" && headerMode !== providerMode) {
+          setProviderMode(headerMode);
+        }
+        const payload = (await response.json().catch(() => null)) as UseCaseRecord | ApiErrorPayload | null;
+        if (!response.ok || !payload || Array.isArray(payload)) {
+          const message = payload && typeof payload === "object" && "error" in payload
+            ? payload.error
+            : "Could not update vote right now.";
+          setStatusMessage(message || "Could not update vote right now.");
+          setStatusIntent("error");
+          return;
+        }
+
+        const updated = payload as UseCaseRecord;
+        setItems((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+        setSelected((current) => (current?.id === updated.id ? updated : current));
+        setStatusMessage(wasVoted ? "Vote removed." : "Upvoted.");
+        setStatusIntent("success");
+        return;
+      } catch {
+        setStatusMessage("Could not update vote right now.");
+        setStatusIntent("error");
+        return;
+      }
+    }
+
     const updated = toggleUseCaseVote(useCase.id, voterUpn);
 
     if (!updated) {

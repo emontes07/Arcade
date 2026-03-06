@@ -95,6 +95,15 @@ type SubmitUseCasePageProps = {
   onSaved?: (record: UseCaseRecord) => void;
 };
 
+type ProviderMode = "local" | "sharepoint" | "unknown";
+type ApiErrorPayload = { error?: string };
+
+function normalizeProviderMode(value: string | null): ProviderMode {
+  const normalized = (value || "").trim().toLowerCase();
+  if (normalized === "local" || normalized === "sharepoint") return normalized;
+  return "unknown";
+}
+
 export default function SubmitUseCasePage(props?: SubmitUseCasePageProps) {
   const s = useStyles();
   // ...
@@ -131,6 +140,7 @@ export default function SubmitUseCasePage(props?: SubmitUseCasePageProps) {
 
   const [submitted, setSubmitted] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
+  const [dataProviderMode, setDataProviderMode] = React.useState<ProviderMode>("unknown");
 
   const errors = {
     fn: !fn ? "Function is required" : "",
@@ -181,7 +191,55 @@ export default function SubmitUseCasePage(props?: SubmitUseCasePageProps) {
     setTouched({ fn: false, cat: false, name: false, challenge: false, solution: false, prompt: false });
   }, [isEditMode, props?.initialRecord]);
 
-  const submit = () => {
+  React.useEffect(() => {
+    let cancelled = false;
+
+    async function detectProviderMode() {
+      try {
+        const configResponse = await fetch("/api/config");
+        let mode: ProviderMode = "unknown";
+        if (configResponse.ok) {
+          const payload = (await configResponse.json().catch(() => null)) as { dataProvider?: string } | null;
+          mode = normalizeProviderMode(payload?.dataProvider ?? null);
+        }
+
+        if (mode === "unknown") {
+          const probe = await fetch("/api/usecases");
+          mode = normalizeProviderMode(probe.headers.get("x-data-provider"));
+        }
+
+        if (!cancelled) {
+          setDataProviderMode(mode === "unknown" ? "local" : mode);
+        }
+      } catch {
+        if (!cancelled) {
+          setDataProviderMode("local");
+        }
+      }
+    }
+
+    void detectProviderMode();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function resolveProviderModeForSubmit(): Promise<ProviderMode> {
+    if (dataProviderMode !== "unknown") return dataProviderMode;
+    try {
+      const probe = await fetch("/api/usecases");
+      const mode = normalizeProviderMode(probe.headers.get("x-data-provider"));
+      if (mode !== "unknown") {
+        setDataProviderMode(mode);
+        return mode;
+      }
+    } catch {
+      // Fall through to local default.
+    }
+    return "local";
+  }
+
+  const submit = async () => {
     // turn on validation UI if user tries to submit
     setSubmitError(null);
     setShowErrors(true);
@@ -212,6 +270,7 @@ export default function SubmitUseCasePage(props?: SubmitUseCasePageProps) {
       easeOfImplementation: easeVal || undefined,
       businessImpact: impactVal || undefined,
     };
+    const effectiveProviderMode = await resolveProviderModeForSubmit();
 
     if (isEditMode) {
       const currentUpn = (currentUser.upn || "").trim().toLowerCase();
@@ -221,12 +280,58 @@ export default function SubmitUseCasePage(props?: SubmitUseCasePageProps) {
         return;
       }
 
+      if (effectiveProviderMode === "sharepoint") {
+        const response = await fetch(`/api/usecases/${encodeURIComponent(record.id)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(record),
+        });
+        const headerMode = normalizeProviderMode(response.headers.get("x-data-provider"));
+        if (headerMode !== "unknown" && headerMode !== effectiveProviderMode) {
+          setDataProviderMode(headerMode);
+        }
+        const payload = (await response.json().catch(() => null)) as UseCaseRecord | ApiErrorPayload | null;
+        if (!response.ok || !payload || Array.isArray(payload)) {
+          const message = payload && typeof payload === "object" && "error" in payload
+            ? payload.error
+            : "Could not save changes right now.";
+          setSubmitError(message || "Could not save changes right now.");
+          return;
+        }
+        props?.onSaved?.(payload as UseCaseRecord);
+        setSubmitted(true);
+        return;
+      }
+
       const updated = updateUseCase(record.id, record);
       if (!updated) {
         setSubmitError("Could not save changes right now.");
         return;
       }
       props?.onSaved?.(updated);
+      setSubmitted(true);
+      return;
+    }
+
+    if (effectiveProviderMode === "sharepoint") {
+      const response = await fetch("/api/usecases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(record),
+      });
+      const headerMode = normalizeProviderMode(response.headers.get("x-data-provider"));
+      if (headerMode !== "unknown" && headerMode !== effectiveProviderMode) {
+        setDataProviderMode(headerMode);
+      }
+      const payload = (await response.json().catch(() => null)) as UseCaseRecord | ApiErrorPayload | null;
+      if (!response.ok || !payload || Array.isArray(payload)) {
+        const message = payload && typeof payload === "object" && "error" in payload
+          ? payload.error
+          : "Could not submit use case right now.";
+        setSubmitError(message || "Could not submit use case right now.");
+        return;
+      }
+      props?.onSaved?.(payload as UseCaseRecord);
       setSubmitted(true);
       return;
     }
@@ -460,7 +565,7 @@ export default function SubmitUseCasePage(props?: SubmitUseCasePageProps) {
             </Button>
 
             {/* Option A: keep disabled until valid (your current behavior) */}
-            <Button appearance="primary" onClick={submit} disabled={hasErrors}>
+            <Button appearance="primary" onClick={() => void submit()} disabled={hasErrors}>
               {isEditMode ? "Save" : "Submit"}
             </Button>
 
